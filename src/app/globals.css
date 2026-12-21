@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --navy: #1e2a3a;
+  --navy-dark: #172231;
+  --gold: #c5a55a;
+}
+
+body {
+  color: #1f2937;
+  background: #f7f8fa;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial,
+    sans-serif;
+}
