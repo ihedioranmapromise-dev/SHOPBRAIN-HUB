@@ -1,0 +1,10 @@
+{
+  "name": "ShopBrain",
+  "short_name": "ShopBrain",
+  "description": "Phone + desk accounting for high-stock shops",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#172231",
+  "theme_color": "#1E2A3A",
+  "icons": []
+}
