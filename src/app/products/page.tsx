@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/BrandMark";
@@ -20,6 +20,20 @@ type Product = {
 const UNITS = ["pcs", "yard", "meter", "roll", "pair", "set", "carton", "dozen", "kg", "bag"];
 
 export default function ProductsPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen flex items-center justify-center text-sm text-gray-500">
+          Loading stock…
+        </main>
+      }
+    >
+      <ProductsInner />
+    </Suspense>
+  );
+}
+
+function ProductsInner() {
   const router = useRouter();
   const search = useSearchParams();
   const welcome = search.get("welcome") === "1";
@@ -109,11 +123,7 @@ export default function ProductsPage() {
     });
     setSaving(false);
     if (err) {
-      setError(
-        err.message.includes("column")
-          ? "Run supabase/migrate_v1_retouch.sql in Supabase, then retry."
-          : err.message
-      );
+      setError(err.message);
       return;
     }
     setName("");
@@ -253,7 +263,8 @@ export default function ProductsPage() {
             </div>
             {marginHint !== null && (
               <p className="text-xs text-gray-500">
-                Margin per unit: <span className="font-semibold text-navy">₦{marginHint.toLocaleString()}</span>
+                Margin per unit:{" "}
+                <span className="font-semibold text-navy">₦{marginHint.toLocaleString()}</span>
               </p>
             )}
             {error && <p className="text-sm text-red-600">{error}</p>}
