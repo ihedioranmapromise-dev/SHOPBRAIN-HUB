@@ -111,7 +111,7 @@ export default function OnboardingPage() {
       return;
     }
 
-    router.push("/products?welcome=1");
+    router.push("/products");
     router.refresh();
   }
 
@@ -127,7 +127,7 @@ export default function OnboardingPage() {
 
   return (
     <main className="min-h-screen bg-[#F3F5F8] flex flex-col">
-      <header className="px-4 pt-safe pt-6 pb-2 max-w-lg mx-auto w-full flex items-center gap-3">
+      <header className="px-4 pt-6 pb-2 max-w-lg mx-auto w-full flex items-center gap-3">
         <BrandMark size="sm" />
         <div>
           <p className="text-[11px] font-semibold tracking-widest text-gold uppercase">

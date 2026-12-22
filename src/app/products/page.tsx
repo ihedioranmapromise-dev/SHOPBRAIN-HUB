@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/BrandMark";
 
@@ -20,23 +20,7 @@ type Product = {
 const UNITS = ["pcs", "yard", "meter", "roll", "pair", "set", "carton", "dozen", "kg", "bag"];
 
 export default function ProductsPage() {
-  return (
-    <Suspense
-      fallback={
-        <main className="min-h-screen flex items-center justify-center text-sm text-gray-500">
-          Loading stock…
-        </main>
-      }
-    >
-      <ProductsInner />
-    </Suspense>
-  );
-}
-
-function ProductsInner() {
   const router = useRouter();
-  const search = useSearchParams();
-  const welcome = search.get("welcome") === "1";
 
   const [shopId, setShopId] = useState<string | null>(null);
   const [trackCost, setTrackCost] = useState(true);
@@ -161,7 +145,7 @@ function ProductsInner() {
       </header>
 
       <div className="max-w-lg mx-auto px-4 pt-4 space-y-4">
-        {welcome && (
+        {empty && (
           <div className="rounded-2xl bg-white border border-gold/30 p-4 shadow-sm">
             <p className="text-sm font-semibold text-navy">Shop ready. Add your stock.</p>
             <p className="text-xs text-gray-500 mt-1">
