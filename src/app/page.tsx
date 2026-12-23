@@ -35,7 +35,8 @@ export default function HomePage() {
               Create account
             </Link>
             <Link
-              href="/login"	oby className="rounded-xl border border-gray-600 text-white font-medium px-6 py-3.5 text-sm text-center"
+              href="/login"
+              className="rounded-xl border border-gray-600 text-white font-medium px-6 py-3.5 text-sm text-center"
             >
               Log in
             </Link>
