@@ -11,10 +11,11 @@ const ITEMS = [
   { href: "/settings", emoji: "⚙️", label: "More" },
 ] as const;
 
+/** Phone only — hidden on laptop/desktop */
 export function BottomNav() {
   const path = usePathname();
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-20 border-t border-gray-200/80 bg-white/95 backdrop-blur-md pb-safe">
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-20 border-t border-gray-200/80 bg-white/95 backdrop-blur-md">
       <div className="max-w-lg mx-auto flex justify-around px-1 pt-1.5 pb-2">
         {ITEMS.map((item) => {
           const active =
