@@ -1,0 +1,47 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const ITEMS = [
+  { href: "/desk", emoji: "💻", label: "Desk" },
+  { href: "/products", emoji: "📦", label: "Stock" },
+  { href: "/sales", emoji: "🧾", label: "Sales" },
+  { href: "/phone", emoji: "📱", label: "Phone" },
+  { href: "/settings", emoji: "⚙️", label: "More" },
+] as const;
+
+export function BottomNav() {
+  const path = usePathname();
+  return (
+    <nav className="fixed bottom-0 inset-x-0 z-20 border-t border-gray-200/80 bg-white/95 backdrop-blur-md pb-safe">
+      <div className="max-w-lg mx-auto flex justify-around px-1 pt-1.5 pb-2">
+        {ITEMS.map((item) => {
+          const active =
+            path === item.href ||
+            (item.href !== "/desk" && path.startsWith(item.href));
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex flex-col items-center gap-0.5 min-w-[56px] py-1 rounded-lg ${
+                active ? "text-navy" : "text-gray-400"
+              }`}
+            >
+              <span className="text-lg leading-none" aria-hidden>
+                {item.emoji}
+              </span>
+              <span
+                className={`text-[10px] font-medium ${
+                  active ? "text-navy" : "text-gray-400"
+                }`}
+              >
+                {item.label}
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
