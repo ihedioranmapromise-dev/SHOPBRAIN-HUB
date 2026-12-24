@@ -42,11 +42,19 @@ export default function SalesPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [sales, setSales] = useState<SaleRow[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [search, setSearch] = useState("");
+  const [customer, setCustomer] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [mode, setMode] = useState<"new" | "list">("new");
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(t);
+  }, []);
 
   async function load() {
     setLoading(true);
@@ -88,7 +96,7 @@ export default function SalesPage() {
       .select("id, total, note, created_at")
       .eq("shop_id", membership.shop_id)
       .order("created_at", { ascending: false })
-      .limit(20);
+      .limit(30);
 
     setSales((saleRows as SaleRow[]) ?? []);
     setLoading(false);
@@ -99,28 +107,44 @@ export default function SalesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Only in-stock, unlocked items — finished goods never appear for selling */
+  const sellable = useMemo(
+    () => products.filter((p) => !p.locked && Number(p.quantity) > 0 && Number(p.unit_price ?? 0) > 0),
+    [products]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return sellable;
+    return sellable.filter((p) => p.name.toLowerCase().includes(q));
+  }, [sellable, search]);
+
   function addToCart(p: Product) {
     if (p.locked) {
-      setError("This item is locked by the owner.");
-      return;
-    }
-    const price = Number(p.unit_price ?? 0);
-    if (price <= 0) {
-      setError("Set a selling price on this item in Stock first.");
+      setError("Locked by owner — cannot sell.");
       return;
     }
     const max = Number(p.quantity);
     if (max <= 0) {
-      setError("No quantity left for this item.");
+      setError("Finished — no quantity left.");
+      return;
+    }
+    const price = Number(p.unit_price ?? 0);
+    if (price <= 0) {
+      setError("Set selling price in Stock first.");
       return;
     }
     setError(null);
+    setOk(null);
     setCart((prev) => {
       const existing = prev.find((l) => l.productId === p.id);
       if (existing) {
-        if (existing.qty >= max) return prev;
+        if (existing.qty >= max) {
+          setError(`Only ${max} ${p.unit || "pcs"} left.`);
+          return prev;
+        }
         return prev.map((l) =>
-          l.productId === p.id ? { ...l, qty: l.qty + 1 } : l
+          l.productId === p.id ? { ...l, qty: l.qty + 1, maxQty: max } : l
         );
       }
       return [
@@ -149,6 +173,10 @@ export default function SalesPage() {
     );
   }
 
+  function removeLine(productId: string) {
+    setCart((prev) => prev.filter((l) => l.productId !== productId));
+  }
+
   const total = useMemo(
     () => cart.reduce((s, l) => s + l.qty * l.unitPrice, 0),
     [cart]
@@ -156,6 +184,16 @@ export default function SalesPage() {
 
   async function completeSale() {
     if (!shopId || cart.length === 0) return;
+
+    // Re-check stock before commit
+    for (const line of cart) {
+      const prod = products.find((p) => p.id === line.productId);
+      if (!prod || Number(prod.quantity) < line.qty || prod.locked) {
+        setError(`Cannot complete: "${line.name}" is finished or locked. Remove it and try again.`);
+        return;
+      }
+    }
+
     setSaving(true);
     setError(null);
     setOk(null);
@@ -165,13 +203,17 @@ export default function SalesPage() {
       data: { user },
     } = await supabase.auth.getUser();
 
+    const noteParts = [];
+    if (customer.trim()) noteParts.push(`Customer: ${customer.trim()}`);
+    const note = noteParts.length ? noteParts.join(" · ") : null;
+
     const { data: sale, error: saleErr } = await supabase
       .from("sales")
       .insert({
         shop_id: shopId,
         created_by: user?.id ?? null,
         total,
-        note: null,
+        note,
       })
       .select("id")
       .single();
@@ -198,7 +240,6 @@ export default function SalesPage() {
       return;
     }
 
-    // Reduce stock for each line
     for (const line of cart) {
       const prod = products.find((p) => p.id === line.productId);
       if (!prod) continue;
@@ -209,18 +250,161 @@ export default function SalesPage() {
         .eq("id", line.productId);
     }
 
+    const savedTotal = total;
     setCart([]);
-    setOk(`Sale recorded · ₦${total.toLocaleString()}`);
+    setCustomer((c) => c); // keep name for next lines if same customer
+    setOk(`Sale recorded · ₦${savedTotal.toLocaleString()}`);
     setSaving(false);
+    setNow(new Date());
     await load();
   }
 
-  const sellable = products.filter((p) => !p.locked && Number(p.quantity) > 0);
+  function newSale() {
+    setCart([]);
+    setCustomer("");
+    setOk(null);
+    setError(null);
+    setSearch("");
+    setMode("new");
+    setNow(new Date());
+  }
+
+  const dateLabel = now.toLocaleDateString(undefined, {
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+  const timeLabel = now.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const receipt = (
+    <div className="rounded-xl border border-dashed border-gray-300 bg-[#FFFEF9] shadow-inner overflow-hidden font-mono">
+      <div className="px-4 pt-4 pb-3 text-center border-b border-dashed border-gray-300">
+        <p className="text-[10px] text-gray-400 tracking-widest uppercase">ShopBrain Receipt</p>
+        <p className="text-sm font-bold text-navy mt-1 font-sans">{shopName}</p>
+        <p className="text-[11px] text-gray-500 mt-1">
+          {dateLabel} · {timeLabel}
+        </p>
+        <p className="text-[11px] text-gray-500 mt-0.5">
+          Customer: {customer.trim() || "Walk-in"}
+        </p>
+      </div>
+
+      <div className="px-4 py-2 min-h-[80px]">
+        {cart.length === 0 && (
+          <p className="text-xs text-gray-400 text-center py-6 font-sans">
+            Add items — receipt fills here
+          </p>
+        )}
+        {cart.map((l) => (
+          <div key={l.productId} className="py-2 border-b border-dotted border-gray-200 last:border-0">
+            <div className="flex justify-between gap-2 font-sans">
+              <p className="text-xs font-semibold text-navy truncate flex-1">{l.name}</p>
+              <button
+                type="button"
+                onClick={() => removeLine(l.productId)}
+                className="text-[10px] text-red-500 shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex items-center justify-between mt-1 gap-2 font-sans">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setLineQty(l.productId, l.qty - 1)}
+                  className="h-7 w-7 rounded border border-gray-200 text-sm"
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={l.maxQty}
+                  value={l.qty}
+                  onChange={(e) => setLineQty(l.productId, Number(e.target.value))}
+                  className="w-12 text-center text-xs border border-gray-200 rounded py-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => setLineQty(l.productId, l.qty + 1)}
+                  className="h-7 w-7 rounded border border-gray-200 text-sm"
+                >
+                  +
+                </button>
+                <span className="text-[10px] text-gray-400 ml-1">
+                  × ₦{l.unitPrice.toLocaleString()}/{l.unit}
+                </span>
+              </div>
+              <span className="text-xs font-bold text-navy">
+                ₦{(l.qty * l.unitPrice).toLocaleString()}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="px-4 py-3 border-t border-dashed border-gray-300 bg-white/80">
+        <div className="flex justify-between items-center font-sans">
+          <span className="text-xs font-semibold text-gray-600">TOTAL</span>
+          <span className="text-lg font-bold text-navy">₦{total.toLocaleString()}</span>
+        </div>
+      </div>
+    </div>
+  );
+
+  const searchBlock = (
+    <div className="space-y-2">
+      <input
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search goods… (type name)"
+        className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-3 text-sm outline-none focus:border-gold"
+        autoComplete="off"
+      />
+      {loading && <p className="text-sm text-gray-500">Loading stock…</p>}
+      {!loading && sellable.length === 0 && (
+        <p className="text-sm text-gray-500">
+          No sellable stock (finished items are hidden).{" "}
+          <Link href="/products" className="text-navy font-semibold underline">
+            Restock
+          </Link>
+        </p>
+      )}
+      {!loading && sellable.length > 0 && filtered.length === 0 && (
+        <p className="text-sm text-gray-500">No match for “{search}”.</p>
+      )}
+      <ul className="space-y-1.5 max-h-56 md:max-h-80 overflow-y-auto">
+        {filtered.map((p) => (
+          <li key={p.id}>
+            <button
+              type="button"
+              onClick={() => addToCart(p)}
+              className="w-full text-left rounded-xl border border-gray-100 bg-white px-3 py-2.5 flex justify-between gap-2 hover:border-gold/50"
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-navy truncate">{p.name}</span>
+                <span className="text-[11px] text-gray-500">
+                  {Number(p.quantity)} {p.unit || "pcs"} left
+                </span>
+              </span>
+              <span className="text-sm font-semibold text-navy shrink-0">
+                ₦{Number(p.unit_price ?? 0).toLocaleString()}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 
   return (
     <>
       {/* Mobile */}
-      <main className="md:hidden min-h-screen app-mesh pb-24">
+      <main className="md:hidden min-h-screen app-mesh pb-28">
         <header className="sticky top-0 z-10 bg-navy text-white px-4 py-3 shadow-md">
           <div className="max-w-lg mx-auto">
             <BackButton light label="Back" />
@@ -245,115 +429,78 @@ export default function SalesPage() {
           </div>
 
           {error && <Banner tone="err">{error}</Banner>}
-          {ok && <Banner tone="ok">{ok}</Banner>}
+          {ok && (
+            <div className="space-y-2">
+              <Banner tone="ok">{ok}</Banner>
+              <button
+                type="button"
+                onClick={newSale}
+                className="w-full rounded-xl border border-navy text-navy text-sm font-semibold py-2.5"
+              >
+                Start new sale
+              </button>
+            </div>
+          )}
 
           {mode === "new" && (
             <>
               <section className="rounded-2xl bg-white/90 border border-white p-4 shadow-sm">
-                <p className="text-xs font-semibold text-gray-500 mb-2">Tap item to add</p>
-                {loading && <p className="text-sm text-gray-500">Loading…</p>}
-                {!loading && sellable.length === 0 && (
-                  <p className="text-sm text-gray-500">
-                    No sellable stock.{" "}
-                    <Link href="/products" className="text-navy font-semibold underline">
-                      Add stock
-                    </Link>
-                  </p>
-                )}
-                <ul className="space-y-2 max-h-48 overflow-y-auto">
-                  {sellable.map((p) => (
-                    <li key={p.id}>
-                      <button
-                        type="button"
-                        onClick={() => addToCart(p)}
-                        className="w-full text-left rounded-xl border border-gray-100 px-3 py-2.5 flex justify-between gap-2 hover:border-gold/40"
-                      >
-                        <span className="min-w-0">
-                          <span className="block text-sm font-medium text-navy truncate">
-                            {p.name}
-                          </span>
-                          <span className="text-[11px] text-gray-500">
-                            {Number(p.quantity)} {p.unit || "pcs"}
-                          </span>
-                        </span>
-                        <span className="text-sm font-semibold text-navy shrink-0">
-                          ₦{Number(p.unit_price ?? 0).toLocaleString()}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <p className="text-xs font-semibold text-gray-500 mb-2">Find goods</p>
+                {searchBlock}
               </section>
 
-              <section className="rounded-2xl bg-white/95 border border-white p-4 shadow-sm space-y-3">
-                <p className="text-sm font-semibold text-navy">Cart</p>
-                {cart.length === 0 && (
-                  <p className="text-sm text-gray-500">Empty — tap stock above.</p>
-                )}
-                {cart.map((l) => (
-                  <div key={l.productId} className="flex items-center gap-2">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-navy truncate">{l.name}</p>
-                      <p className="text-[11px] text-gray-500">
-                        ₦{l.unitPrice.toLocaleString()} / {l.unit}
-                      </p>
-                    </div>
-                    <input
-                      type="number"
-                      min={1}
-                      max={l.maxQty}
-                      value={l.qty}
-                      onChange={(e) => setLineQty(l.productId, Number(e.target.value))}
-                      className="w-16 rounded-lg border border-gray-200 px-2 py-1.5 text-sm text-center"
-                    />
-                    <p className="w-20 text-right text-sm font-semibold text-navy">
-                      ₦{(l.qty * l.unitPrice).toLocaleString()}
-                    </p>
-                  </div>
-                ))}
-                <div className="flex justify-between items-center pt-2 border-t border-gray-100">
-                  <span className="text-sm font-semibold text-gray-600">Total</span>
-                  <span className="text-lg font-bold text-navy">
-                    ₦{total.toLocaleString()}
-                  </span>
-                </div>
+              {receipt}
+
+              <div className="rounded-2xl bg-white/90 border border-white p-4 shadow-sm space-y-3">
+                <label className="block text-xs font-semibold text-gray-600">
+                  Customer name <span className="font-normal text-gray-400">(optional)</span>
+                </label>
+                <input
+                  value={customer}
+                  onChange={(e) => setCustomer(e.target.value)}
+                  placeholder="Walk-in if empty"
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm"
+                />
                 <button
                   type="button"
                   disabled={saving || cart.length === 0}
                   onClick={completeSale}
-                  className="w-full rounded-xl bg-navy text-white font-semibold py-3 text-sm disabled:opacity-50"
+                  className="w-full rounded-xl bg-navy text-white font-semibold py-3.5 text-sm disabled:opacity-50"
                 >
                   {saving ? "Saving…" : "Complete sale"}
                 </button>
-              </section>
+              </div>
             </>
           )}
 
           {mode === "list" && (
             <ul className="space-y-2">
               {sales.length === 0 && (
-                <p className="text-sm text-gray-500 text-center py-8">No sales yet today.</p>
+                <p className="text-sm text-gray-500 text-center py-8">No sales yet.</p>
               )}
               {sales.map((s) => (
                 <li
                   key={s.id}
-                  className="rounded-2xl bg-white/90 border border-white px-4 py-3 flex justify-between shadow-sm"
+                  className="rounded-2xl bg-white/90 border border-white px-4 py-3 shadow-sm"
                 >
-                  <div>
+                  <div className="flex justify-between">
                     <p className="text-sm font-semibold text-navy">
                       ₦{Number(s.total).toLocaleString()}
                     </p>
-                    <p className="text-[11px] text-gray-500">
-                      {new Date(s.created_at).toLocaleString()}
-                    </p>
+                    <span className="text-xs text-emerald-600 font-medium">Done</span>
                   </div>
-                  <span className="text-xs text-emerald-600 font-medium self-center">Done</span>
+                  <p className="text-[11px] text-gray-500 mt-0.5">
+                    {new Date(s.created_at).toLocaleString()}
+                  </p>
+                  {s.note && (
+                    <p className="text-[11px] text-gray-600 mt-1">{s.note}</p>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </div>
-        <BottomNav />
+        <BottomNav role={role} />
       </main>
 
       {/* Desktop */}
@@ -365,7 +512,7 @@ export default function SalesPage() {
               <BackButton label="Back" />
               <div>
                 <h1 className="text-sm font-semibold text-navy">🧾 Sales</h1>
-                <p className="text-xs text-gray-500">Record sale · reduce stock</p>
+                <p className="text-xs text-gray-500">Search · receipt cart · complete</p>
               </div>
             </div>
             <div className="flex gap-2">
@@ -391,99 +538,53 @@ export default function SalesPage() {
           </header>
 
           <div className="flex-1 overflow-auto p-8">
-            {error && <div className="mb-4"><Banner tone="err">{error}</Banner></div>}
-            {ok && <div className="mb-4"><Banner tone="ok">{ok}</Banner></div>}
+            {error && (
+              <div className="mb-4">
+                <Banner tone="err">{error}</Banner>
+              </div>
+            )}
+            {ok && (
+              <div className="mb-4 flex gap-3 items-start">
+                <div className="flex-1">
+                  <Banner tone="ok">{ok}</Banner>
+                </div>
+                <button
+                  type="button"
+                  onClick={newSale}
+                  className="text-xs font-semibold text-navy border border-navy rounded-lg px-3 py-2"
+                >
+                  New sale
+                </button>
+              </div>
+            )}
 
             {mode === "new" ? (
               <div className="grid grid-cols-12 gap-6">
-                <section className="col-span-7 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                  <div className="px-5 py-3.5 border-b border-gray-100">
-                    <h2 className="text-sm font-semibold text-navy">Stock to sell</h2>
-                  </div>
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-gray-50 text-[11px] uppercase text-gray-500">
-                        <th className="px-5 py-2 text-left">Item</th>
-                        <th className="px-3 py-2 text-left">Qty</th>
-                        <th className="px-3 py-2 text-left">Price</th>
-                        <th className="px-5 py-2 text-right">Add</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {sellable.map((p) => (
-                        <tr key={p.id} className="hover:bg-gray-50">
-                          <td className="px-5 py-2.5 font-medium text-navy">{p.name}</td>
-                          <td className="px-3 py-2.5 text-gray-600">
-                            {Number(p.quantity)} {p.unit || "pcs"}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            ₦{Number(p.unit_price ?? 0).toLocaleString()}
-                          </td>
-                          <td className="px-5 py-2.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => addToCart(p)}
-                              className="text-xs font-semibold text-navy bg-gray-100 rounded-lg px-2.5 py-1"
-                            >
-                              ＋ Add
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                      {!loading && sellable.length === 0 && (
-                        <tr>
-                          <td colSpan={4} className="px-5 py-8 text-center text-gray-500 text-sm">
-                            No sellable stock.{" "}
-                            <Link href="/products" className="text-navy font-semibold underline">
-                              Open stock
-                            </Link>
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
+                <section className="col-span-7 bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+                  <h2 className="text-sm font-semibold text-navy mb-3">Search goods</h2>
+                  {searchBlock}
                 </section>
-
-                <section className="col-span-5 bg-white rounded-xl border border-gray-200 shadow-sm p-5 h-fit">
-                  <h2 className="text-sm font-semibold text-navy mb-3">Cart</h2>
-                  {cart.length === 0 && (
-                    <p className="text-sm text-gray-500">Add items from the left.</p>
-                  )}
-                  <ul className="space-y-3">
-                    {cart.map((l) => (
-                      <li key={l.productId} className="flex items-center gap-2">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">{l.name}</p>
-                          <p className="text-[11px] text-gray-500">
-                            ₦{l.unitPrice.toLocaleString()} ×
-                          </p>
-                        </div>
-                        <input
-                          type="number"
-                          min={1}
-                          max={l.maxQty}
-                          value={l.qty}
-                          onChange={(e) => setLineQty(l.productId, Number(e.target.value))}
-                          className="w-16 rounded-lg border border-gray-200 px-2 py-1 text-sm text-center"
-                        />
-                        <span className="w-20 text-right text-sm font-semibold">
-                          ₦{(l.qty * l.unitPrice).toLocaleString()}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="flex justify-between mt-4 pt-3 border-t border-gray-100">
-                    <span className="font-semibold text-gray-600">Total</span>
-                    <span className="text-xl font-bold text-navy">₦{total.toLocaleString()}</span>
+                <section className="col-span-5 space-y-4">
+                  {receipt}
+                  <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">
+                    <label className="block text-xs font-semibold text-gray-600">
+                      Customer name (optional)
+                    </label>
+                    <input
+                      value={customer}
+                      onChange={(e) => setCustomer(e.target.value)}
+                      placeholder="Walk-in if empty"
+                      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      disabled={saving || cart.length === 0}
+                      onClick={completeSale}
+                      className="w-full rounded-lg bg-navy text-white font-semibold py-2.5 text-sm disabled:opacity-50"
+                    >
+                      {saving ? "Saving…" : "Complete sale"}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={saving || cart.length === 0}
-                    onClick={completeSale}
-                    className="mt-4 w-full rounded-lg bg-navy text-white font-semibold py-2.5 text-sm disabled:opacity-50"
-                  >
-                    {saving ? "Saving…" : "Complete sale"}
-                  </button>
                 </section>
               </div>
             ) : (
@@ -492,6 +593,7 @@ export default function SalesPage() {
                   <thead>
                     <tr className="bg-gray-50 text-[11px] uppercase text-gray-500">
                       <th className="px-5 py-2.5 text-left">When</th>
+                      <th className="px-3 py-2.5 text-left">Customer / note</th>
                       <th className="px-3 py-2.5 text-left">Total</th>
                       <th className="px-5 py-2.5 text-right">Status</th>
                     </tr>
@@ -499,21 +601,22 @@ export default function SalesPage() {
                   <tbody className="divide-y divide-gray-100">
                     {sales.map((s) => (
                       <tr key={s.id}>
-                        <td className="px-5 py-3 text-gray-600">
+                        <td className="px-5 py-2.5 text-gray-600">
                           {new Date(s.created_at).toLocaleString()}
                         </td>
-                        <td className="px-3 py-3 font-semibold text-navy">
+                        <td className="px-3 py-2.5 text-gray-600">{s.note || "Walk-in"}</td>
+                        <td className="px-3 py-2.5 font-semibold text-navy">
                           ₦{Number(s.total).toLocaleString()}
                         </td>
-                        <td className="px-5 py-3 text-right text-emerald-600 text-xs font-semibold">
+                        <td className="px-5 py-2.5 text-right text-emerald-600 text-xs font-semibold">
                           Done
                         </td>
                       </tr>
                     ))}
                     {sales.length === 0 && (
                       <tr>
-                        <td colSpan={3} className="px-5 py-10 text-center text-gray-500">
-                          No sales recorded yet.
+                        <td colSpan={4} className="px-5 py-8 text-center text-gray-500">
+                          No sales yet.
                         </td>
                       </tr>
                     )}
@@ -554,7 +657,9 @@ function Banner({ tone, children }: { tone: "err" | "ok"; children: React.ReactN
   return (
     <p
       className={`text-sm rounded-xl px-3 py-2.5 ${
-        tone === "err" ? "text-red-600 bg-red-50" : "text-emerald-700 bg-emerald-50"
+        tone === "err"
+          ? "text-red-600 bg-red-50"
+          : "text-emerald-800 bg-emerald-50"
       }`}
     >
       {children}

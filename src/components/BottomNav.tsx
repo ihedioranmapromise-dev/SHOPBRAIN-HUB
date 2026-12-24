@@ -3,21 +3,23 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const ITEMS = [
-  { href: "/desk", emoji: "💻", label: "Desk" },
-  { href: "/products", emoji: "📦", label: "Stock" },
-  { href: "/sales", emoji: "🧾", label: "Sales" },
-  { href: "/phone", emoji: "📱", label: "Phone" },
-  { href: "/settings", emoji: "⚙️", label: "More" },
+const ALL = [
+  { href: "/desk", emoji: "💻", label: "Desk", roles: ["owner", "staff"] },
+  { href: "/products", emoji: "📦", label: "Stock", roles: ["owner", "staff"] },
+  { href: "/sales", emoji: "🧾", label: "Sales", roles: ["owner", "staff"] },
+  { href: "/phone", emoji: "📱", label: "Phone", roles: ["owner"] },
+  { href: "/settings", emoji: "⚙️", label: "More", roles: ["owner", "staff"] },
 ] as const;
 
-/** Phone only — hidden on laptop/desktop */
-export function BottomNav() {
+/** Phone only — hidden on laptop/desktop. Staff never see Phone. */
+export function BottomNav({ role = "owner" }: { role?: string }) {
   const path = usePathname();
+  const items = ALL.filter((i) => i.roles.includes(role as "owner" | "staff"));
+
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-20 border-t border-gray-200/80 bg-white/95 backdrop-blur-md">
       <div className="max-w-lg mx-auto flex justify-around px-1 pt-1.5 pb-2">
-        {ITEMS.map((item) => {
+        {items.map((item) => {
           const active =
             path === item.href ||
             (item.href !== "/desk" && path.startsWith(item.href));

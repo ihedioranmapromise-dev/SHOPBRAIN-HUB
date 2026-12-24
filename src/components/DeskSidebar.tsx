@@ -5,13 +5,13 @@ import { usePathname } from "next/navigation";
 import { BrandMark } from "@/components/BrandMark";
 
 const NAV = [
-  { href: "/desk", emoji: "💻", label: "Overview" },
-  { href: "/products", emoji: "📦", label: "Stock" },
-  { href: "/sales", emoji: "🧾", label: "Sales" },
-  { href: "/day-close", emoji: "✅", label: "Day close" },
-  { href: "/phone", emoji: "📱", label: "Phone view" },
-  { href: "/staff", emoji: "👥", label: "Staff" },
-  { href: "/settings", emoji: "⚙️", label: "Settings" },
+  { href: "/desk", emoji: "💻", label: "Overview", roles: ["owner", "staff"] },
+  { href: "/products", emoji: "📦", label: "Stock", roles: ["owner", "staff"] },
+  { href: "/sales", emoji: "🧾", label: "Sales", roles: ["owner", "staff"] },
+  { href: "/day-close", emoji: "✅", label: "Day close", roles: ["owner"] },
+  { href: "/phone", emoji: "📱", label: "Phone view", roles: ["owner"] },
+  { href: "/staff", emoji: "👥", label: "Staff", roles: ["owner"] },
+  { href: "/settings", emoji: "⚙️", label: "Settings", roles: ["owner", "staff"] },
 ] as const;
 
 export function DeskSidebar({
@@ -22,6 +22,7 @@ export function DeskSidebar({
   role: string;
 }) {
   const path = usePathname();
+  const items = NAV.filter((i) => i.roles.includes(role as "owner" | "staff"));
 
   return (
     <aside className="hidden md:flex md:flex-col w-60 shrink-0 bg-navy text-white min-h-screen border-r border-white/5">
@@ -41,7 +42,7 @@ export function DeskSidebar({
       </div>
 
       <nav className="flex-1 px-3 py-4 space-y-0.5">
-        {NAV.map((item) => {
+        {items.map((item) => {
           const active =
             path === item.href ||
             (item.href !== "/desk" && path.startsWith(item.href));
@@ -64,14 +65,16 @@ export function DeskSidebar({
         })}
       </nav>
 
-      <div className="px-4 py-4 border-t border-white/10">
-        <Link
-          href="/phone"
-          className="flex items-center justify-center gap-2 rounded-lg bg-gold/15 text-gold text-xs font-semibold py-2.5 hover:bg-gold/25"
-        >
-          📱 Open owner phone
-        </Link>
-      </div>
+      {role === "owner" && (
+        <div className="px-4 py-4 border-t border-white/10">
+          <Link
+            href="/phone"
+            className="flex items-center justify-center gap-2 rounded-lg bg-gold/15 text-gold text-xs font-semibold py-2.5 hover:bg-gold/25"
+          >
+            📱 Open owner phone
+          </Link>
+        </div>
+      )}
     </aside>
   );
 }
