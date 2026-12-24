@@ -91,9 +91,32 @@ export default async function DeskPage() {
 
   const products = (recentProducts as ProductRow[]) ?? [];
 
+  const today = new Date().toISOString().slice(0, 10);
+  const start = `${today}T00:00:00`;
+  const end = `${today}T23:59:59`;
+
+  const { data: todaySales } = await supabase
+    .from("sales")
+    .select("total")
+    .eq("shop_id", membership.shop_id)
+    .gte("created_at", start)
+    .lte("created_at", end);
+
+  const salesCount = todaySales?.length ?? 0;
+  const salesTotal =
+    todaySales?.reduce((s, r) => s + Number(r.total || 0), 0) ?? 0;
+
+  const { data: dayClose } = await supabase
+    .from("day_closes")
+    .select("approved")
+    .eq("shop_id", membership.shop_id)
+    .eq("close_date", today)
+    .maybeSingle();
+
+  const dayStatus = dayClose?.approved ? "Approved" : "Open";
+
   return (
     <>
-      {/* ========== MOBILE (phone) ========== */}
       <main className="md:hidden min-h-screen app-mesh pb-24">
         <header className="bg-navy text-white px-4 pt-5 pb-6 rounded-b-3xl shadow-lg">
           <div className="max-w-lg mx-auto">
@@ -116,13 +139,13 @@ export default async function DeskPage() {
             </div>
             <div className="mt-4 flex gap-2">
               <div className="flex-1 rounded-xl bg-white/10 px-3 py-2.5">
-                <p className="text-[10px] text-gray-400">Stock items</p>
+                <p className="text-[10px] text-gray-400">Stock</p>
                 <p className="text-lg font-bold text-white">{productCount ?? 0}</p>
               </div>
               <div className="flex-1 rounded-xl bg-white/10 px-3 py-2.5">
-                <p className="text-[10px] text-gray-400">Role</p>
-                <p className="text-lg font-bold text-gold capitalize">
-                  {membership.role}
+                <p className="text-[10px] text-gray-400">Today ₦</p>
+                <p className="text-lg font-bold text-gold">
+                  {salesTotal.toLocaleString()}
                 </p>
               </div>
             </div>
@@ -153,12 +176,10 @@ export default async function DeskPage() {
         <BottomNav />
       </main>
 
-      {/* ========== DESKTOP / LAPTOP ========== */}
       <div className="hidden md:flex min-h-screen bg-[#E8ECF2]">
         <DeskSidebar shopName={shop.name} role={membership.role} />
 
         <div className="flex-1 flex flex-col min-w-0">
-          {/* Top bar */}
           <header className="h-14 shrink-0 bg-white border-b border-gray-200 flex items-center justify-between px-8">
             <div>
               <h1 className="text-sm font-semibold text-navy">Overview</h1>
@@ -184,21 +205,23 @@ export default async function DeskPage() {
           </header>
 
           <div className="flex-1 overflow-auto p-8">
-            {/* KPI row */}
             <div className="grid grid-cols-4 gap-4 mb-8">
               <Kpi label="Stock items" value={String(productCount ?? 0)} hint="In catalogue" />
-              <Kpi label="Today sales" value="—" hint="After sales module" muted />
-              <Kpi label="Day status" value="Open" hint="Not closed yet" />
               <Kpi
-                label="Role"
-                value={membership.role}
-                hint={user.email ?? ""}
-                gold
+                label="Today sales"
+                value={`₦${salesTotal.toLocaleString()}`}
+                hint={`${salesCount} transaction${salesCount === 1 ? "" : "s"}`}
               />
+              <Kpi
+                label="Day status"
+                value={dayStatus}
+                hint={dayStatus === "Approved" ? "Closed for today" : "Not approved yet"}
+                gold={dayStatus === "Approved"}
+              />
+              <Kpi label="Role" value={membership.role} hint={user.email ?? ""} gold />
             </div>
 
             <div className="grid grid-cols-12 gap-6">
-              {/* Stock table */}
               <section className="col-span-8 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                 <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100">
                   <div>
@@ -270,7 +293,6 @@ export default async function DeskPage() {
                 )}
               </section>
 
-              {/* Side actions */}
               <section className="col-span-4 space-y-4">
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
                   <h2 className="text-sm font-semibold text-navy mb-3">Quick actions</h2>
