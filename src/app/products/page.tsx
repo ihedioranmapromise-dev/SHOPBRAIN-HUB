@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/BrandMark";
 import { BottomNav } from "@/components/BottomNav";
+import { BackButton } from "@/components/BackButton";
 
 type Product = {
   id: string;
@@ -169,17 +170,20 @@ export default function ProductsPage() {
   return (
     <main className="min-h-screen app-mesh pb-24">
       <header className="sticky top-0 z-10 bg-navy text-white px-4 py-3 shadow-md">
-        <div className="max-w-lg mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="max-w-lg mx-auto">
+          <div className="flex items-center justify-between gap-3">
+            <BackButton light label="Back" />
+            <Link href="/desk" className="text-xs text-gray-300 shrink-0">
+              💻 Desk
+            </Link>
+          </div>
+          <div className="flex items-center gap-2 mt-2 min-w-0">
             <BrandMark size="sm" />
             <div className="min-w-0">
               <p className="text-[10px] text-gold font-semibold tracking-wide">📦 STOCK</p>
               <h1 className="font-semibold text-sm truncate">Products & prices</h1>
             </div>
           </div>
-          <Link href="/desk" className="text-xs text-gray-300 shrink-0">
-            💻 Desk
-          </Link>
         </div>
       </header>
 

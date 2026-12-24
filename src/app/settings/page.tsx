@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { BrandMark } from "@/components/BrandMark";
+import { BottomNav } from "@/components/BottomNav";
+import { BackButton } from "@/components/BackButton";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -84,36 +86,39 @@ export default function SettingsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#F7F8FA]">
-      <header className="bg-navy text-white px-4 py-4">
-        <div className="max-w-lg mx-auto flex justify-between items-center">
-          <h1 className="font-semibold">Shop settings</h1>
-          <Link href="/desk" className="text-sm text-gray-300">
-            Desk
-          </Link>
+    <main className="min-h-screen app-mesh pb-24">
+      <header className="bg-navy text-white px-4 py-3">
+        <div className="max-w-lg mx-auto">
+          <BackButton light />
+          <div className="flex items-center gap-2 mt-2">
+            <BrandMark size="sm" />
+            <div>
+              <p className="text-[10px] text-gold font-semibold">⚙️ SETTINGS</p>
+              <h1 className="font-semibold text-sm">Shop profile</h1>
+            </div>
+          </div>
         </div>
       </header>
-      <div className="max-w-lg mx-auto px-4 py-8">
-        <form onSubmit={save} className="bg-white rounded-2xl border border-gray-100 p-6 space-y-4">
+      <div className="max-w-lg mx-auto px-4 py-6">
+        <form
+          onSubmit={save}
+          className="bg-white/90 rounded-2xl border border-white p-6 space-y-4 shadow-sm"
+        >
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Shop name
-            </label>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">Shop name</label>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm"
+              className="w-full rounded-xl border border-gray-200 px-3 py-3 text-sm"
               required
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Type
-            </label>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">Type</label>
             <select
               value={type}
               onChange={(e) => setType(e.target.value)}
-              className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm bg-white"
+              className="w-full rounded-xl border border-gray-200 px-3 py-3 text-sm bg-white"
             >
               <option value="fabrics">Fabrics</option>
               <option value="electronics">Electronics</option>
@@ -122,33 +127,27 @@ export default function SettingsPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              City
-            </label>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">City</label>
             <input
               value={city}
               onChange={(e) => setCity(e.target.value)}
-              className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm"
+              className="w-full rounded-xl border border-gray-200 px-3 py-3 text-sm"
             />
           </div>
-          {error && (
-            <p className="text-sm text-red-600">{error}</p>
-          )}
-          {msg && <p className="text-sm text-green-700">{msg}</p>}
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          {msg && <p className="text-sm text-emerald-700">{msg}</p>}
           <button
             type="submit"
-            className="w-full rounded-lg bg-navy text-white font-semibold py-2.5 text-sm"
+            className="w-full rounded-xl bg-navy text-white font-semibold py-3 text-sm"
           >
             Save
           </button>
         </form>
-        <button
-          onClick={logout}
-          className="mt-6 w-full text-sm text-red-600 py-2"
-        >
+        <button onClick={logout} className="mt-6 w-full text-sm text-red-600 py-2 font-medium">
           Log out
         </button>
       </div>
+      <BottomNav />
     </main>
   );
 }
