@@ -25,6 +25,7 @@ export default function ProductsPage() {
   const router = useRouter();
 
   const [shopId, setShopId] = useState<string | null>(null);
+  const [role, setRole] = useState("owner");
   const [trackCost, setTrackCost] = useState(true);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,6 +42,9 @@ export default function ProductsPage() {
   const [costPrice, setCostPrice] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const isOwner = role === "owner";
+  const showCost = isOwner && trackCost;
+
   async function load() {
     setLoading(true);
     const supabase = createClient();
@@ -53,7 +57,7 @@ export default function ProductsPage() {
     }
     const { data: membership } = await supabase
       .from("shop_members")
-      .select("shop_id, shops(id, track_cost)")
+      .select("shop_id, role, shops(id, track_cost)")
       .eq("user_id", user.id)
       .limit(1)
       .maybeSingle();
@@ -65,6 +69,7 @@ export default function ProductsPage() {
 
     const sid = membership.shop_id as string;
     setShopId(sid);
+    setRole(membership.role);
     const shop = membership.shops as unknown as { track_cost?: boolean };
     if (typeof shop?.track_cost === "boolean") setTrackCost(shop.track_cost);
 
@@ -146,12 +151,14 @@ export default function ProductsPage() {
   }
 
   async function toggleLock(p: Product) {
+    if (!isOwner) return;
     const supabase = createClient();
     await supabase.from("products").update({ locked: !p.locked }).eq("id", p.id);
     await load();
   }
 
   async function removeProduct(id: string) {
+    if (!isOwner) return;
     if (!confirm("Remove this item from stock?")) return;
     const supabase = createClient();
     await supabase.from("products").delete().eq("id", id);
@@ -272,8 +279,8 @@ export default function ProductsPage() {
                 />
               </div>
             </div>
-            <div className={`grid gap-2 ${trackCost ? "grid-cols-2" : "grid-cols-1"}`}>
-              {trackCost && (
+            <div className={`grid gap-2 ${showCost ? "grid-cols-2" : "grid-cols-1"}`}>
+              {showCost && (
                 <div>
                   <label className="text-[11px] font-semibold text-gray-500">Cost (₦)</label>
                   <input
@@ -296,7 +303,7 @@ export default function ProductsPage() {
                 />
               </div>
             </div>
-            {marginHint !== null && (
+            {showCost && marginHint !== null && (
               <p className="text-xs text-gray-500">
                 Margin / unit:{" "}
                 <span className="font-semibold text-navy">₦{marginHint.toLocaleString()}</span>
@@ -332,68 +339,79 @@ export default function ProductsPage() {
           <div className="rounded-2xl border border-dashed border-gray-300 bg-white/60 p-8 text-center">
             <p className="text-2xl mb-2">📦</p>
             <p className="text-sm font-semibold text-navy">No items yet</p>
-            <p className="text-xs text-gray-500 mt-2">
-              Add manually or snap a price list and enter lines.
-            </p>
           </div>
         )}
 
         <ul className="space-y-2">
-          {products.map((p) => (
-            <li
-              key={p.id}
-              className="rounded-2xl bg-white/90 border border-white px-4 py-3 shadow-sm"
-            >
-              <div className="flex justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-semibold text-navy text-sm truncate">
-                    {p.locked ? "🔒 " : ""}
-                    {p.name}
-                  </p>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    {Number(p.quantity)} {p.unit || "pcs"}
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className="text-sm font-semibold text-navy">
-                    ₦{Number(p.unit_price ?? 0).toLocaleString()}
-                  </p>
-                  {p.cost_price != null && (
-                    <p className="text-[11px] text-gray-400">
-                      cost ₦{Number(p.cost_price).toLocaleString()}
+          {products.map((p) => {
+            const finished = Number(p.quantity) <= 0;
+            return (
+              <li
+                key={p.id}
+                className={`rounded-2xl border px-4 py-3 shadow-sm ${
+                  finished
+                    ? "bg-red-50/80 border-red-200"
+                    : "bg-white/90 border-white"
+                }`}
+              >
+                <div className="flex justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-navy text-sm truncate">
+                      {p.locked ? "🔒 " : ""}
+                      {p.name}
                     </p>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      {Number(p.quantity)} {p.unit || "pcs"}
+                      {finished && (
+                        <span className="ml-2 text-red-600 font-semibold">Finished</span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-sm font-semibold text-navy">
+                      ₦{Number(p.unit_price ?? 0).toLocaleString()}
+                    </p>
+                    {showCost && p.cost_price != null && (
+                      <p className="text-[11px] text-gray-400">
+                        cost ₦{Number(p.cost_price).toLocaleString()}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex gap-2 mt-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(p)}
+                    className="text-[11px] font-medium text-navy bg-gray-100 rounded-lg px-2.5 py-1"
+                  >
+                    ✏️ Edit
+                  </button>
+                  {isOwner && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => toggleLock(p)}
+                        className="text-[11px] font-medium text-navy bg-gray-100 rounded-lg px-2.5 py-1"
+                      >
+                        {p.locked ? "Unlock" : "🔒 Lock"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeProduct(p.id)}
+                        className="text-[11px] font-medium text-red-600 bg-red-50 rounded-lg px-2.5 py-1"
+                      >
+                        Remove
+                      </button>
+                    </>
                   )}
                 </div>
-              </div>
-              <div className="flex gap-2 mt-2">
-                <button
-                  type="button"
-                  onClick={() => openEdit(p)}
-                  className="text-[11px] font-medium text-navy bg-gray-100 rounded-lg px-2.5 py-1"
-                >
-                  ✏️ Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleLock(p)}
-                  className="text-[11px] font-medium text-navy bg-gray-100 rounded-lg px-2.5 py-1"
-                >
-                  {p.locked ? "Unlock" : "🔒 Lock"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => removeProduct(p.id)}
-                  className="text-[11px] font-medium text-red-600 bg-red-50 rounded-lg px-2.5 py-1"
-                >
-                  Remove
-                </button>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       </div>
 
-      <BottomNav />
+      <BottomNav role={role} />
     </main>
   );
 }
