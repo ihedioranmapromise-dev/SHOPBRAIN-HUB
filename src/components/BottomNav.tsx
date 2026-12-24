@@ -3,18 +3,21 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const ALL = [
+type Role = "owner" | "staff";
+
+const ALL: { href: string; emoji: string; label: string; roles: Role[] }[] = [
   { href: "/desk", emoji: "💻", label: "Desk", roles: ["owner", "staff"] },
   { href: "/products", emoji: "📦", label: "Stock", roles: ["owner", "staff"] },
   { href: "/sales", emoji: "🧾", label: "Sales", roles: ["owner", "staff"] },
   { href: "/phone", emoji: "📱", label: "Phone", roles: ["owner"] },
   { href: "/settings", emoji: "⚙️", label: "More", roles: ["owner", "staff"] },
-] as const;
+];
 
 /** Phone only — hidden on laptop/desktop. Staff never see Phone. */
 export function BottomNav({ role = "owner" }: { role?: string }) {
   const path = usePathname();
-  const items = ALL.filter((i) => i.roles.includes(role as "owner" | "staff"));
+  const r: Role = role === "staff" ? "staff" : "owner";
+  const items = ALL.filter((i) => i.roles.includes(r));
 
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-20 border-t border-gray-200/80 bg-white/95 backdrop-blur-md">

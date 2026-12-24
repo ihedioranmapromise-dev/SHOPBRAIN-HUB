@@ -4,7 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BrandMark } from "@/components/BrandMark";
 
-const NAV = [
+type Role = "owner" | "staff";
+
+const NAV: { href: string; emoji: string; label: string; roles: Role[] }[] = [
   { href: "/desk", emoji: "💻", label: "Overview", roles: ["owner", "staff"] },
   { href: "/products", emoji: "📦", label: "Stock", roles: ["owner", "staff"] },
   { href: "/sales", emoji: "🧾", label: "Sales", roles: ["owner", "staff"] },
@@ -12,7 +14,7 @@ const NAV = [
   { href: "/phone", emoji: "📱", label: "Phone view", roles: ["owner"] },
   { href: "/staff", emoji: "👥", label: "Staff", roles: ["owner"] },
   { href: "/settings", emoji: "⚙️", label: "Settings", roles: ["owner", "staff"] },
-] as const;
+];
 
 export function DeskSidebar({
   shopName,
@@ -22,7 +24,8 @@ export function DeskSidebar({
   role: string;
 }) {
   const path = usePathname();
-  const items = NAV.filter((i) => i.roles.includes(role as "owner" | "staff"));
+  const r: Role = role === "staff" ? "staff" : "owner";
+  const items = NAV.filter((i) => i.roles.includes(r));
 
   return (
     <aside className="hidden md:flex md:flex-col w-60 shrink-0 bg-navy text-white min-h-screen border-r border-white/5">
@@ -65,7 +68,7 @@ export function DeskSidebar({
         })}
       </nav>
 
-      {role === "owner" && (
+      {r === "owner" && (
         <div className="px-4 py-4 border-t border-white/10">
           <Link
             href="/phone"
