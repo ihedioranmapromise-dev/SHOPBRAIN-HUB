@@ -36,7 +36,8 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isAuthPage =
     path.startsWith("/login") || path.startsWith("/signup");
-  const isPublic = path === "/" || isAuthPage;
+  const isPublic =
+    path === "/" || isAuthPage || path.startsWith("/join");
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
