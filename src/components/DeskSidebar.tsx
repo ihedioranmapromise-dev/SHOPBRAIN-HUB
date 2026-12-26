@@ -21,7 +21,7 @@ export function DeskSidebar({
     { href: "/desk", emoji: "💻", label: "Overview", show: true },
     { href: "/products", emoji: "📦", label: "Stock", show: perms?.view_stock !== false },
     { href: "/sales", emoji: "🧾", label: "Sales", show: perms?.sell !== false },
-    { href: "/debt", emoji: "📒", label: "Debt", show: !!perms?.credit || role === "owner" },
+    { href: "/money", emoji: "💰", label: "Money", show: !!perms?.credit || role === "owner" },
     { href: "/day-close", emoji: "✅", label: "Day close", show: !!perms?.approve_day || role === "owner" },
     { href: "/phone", emoji: "📱", label: "Phone view", show: !!perms?.phone || role === "owner" },
     { href: "/staff", emoji: "👥", label: "Staff", show: !!perms?.manage_team || role === "owner" },
@@ -35,9 +35,7 @@ export function DeskSidebar({
         <div className="flex items-center gap-3">
           <BrandMark size="sm" />
           <div className="min-w-0">
-            <p className="text-[10px] text-gold font-semibold tracking-widest uppercase">
-              ShopBrain Desk
-            </p>
+            <p className="text-[10px] text-gold font-semibold tracking-widest uppercase">ShopBrain Desk</p>
             <p className="text-sm font-semibold truncate mt-0.5">{shopName}</p>
           </div>
         </div>
@@ -46,14 +44,12 @@ export function DeskSidebar({
           {active?.display_name || role} · {role}
         </p>
       </div>
-
       <nav className="flex-1 px-3 py-4 space-y-0.5">
         {nav
           .filter((i) => i.show)
           .map((item) => {
             const activePath =
-              path === item.href ||
-              (item.href !== "/desk" && path.startsWith(item.href));
+              path === item.href || (item.href !== "/desk" && path.startsWith(item.href));
             return (
               <Link
                 key={item.href}
@@ -64,9 +60,7 @@ export function DeskSidebar({
                     : "text-gray-400 hover:bg-white/6 hover:text-white"
                 }`}
               >
-                <span className="text-base w-6 text-center" aria-hidden>
-                  {item.emoji}
-                </span>
+                <span className="text-base w-6 text-center">{item.emoji}</span>
                 {item.label}
               </Link>
             );
