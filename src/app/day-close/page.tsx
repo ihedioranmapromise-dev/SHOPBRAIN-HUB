@@ -1,15 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/BrandMark";
 import { BottomNav } from "@/components/BottomNav";
 import { BackButton } from "@/components/BackButton";
 import { DeskSidebar } from "@/components/DeskSidebar";
-
-type TopItem = { name: string; qty: number; revenue: number };
+import { ShopSwitcher } from "@/components/ShopSwitcher";
+import { useShop } from "@/lib/shop-context";
 
 type PastClose = {
   id: string;
@@ -20,13 +19,18 @@ type PastClose = {
 };
 
 export default function DayClosePage() {
-  const router = useRouter();
-  const [shopId, setShopId] = useState<string | null>(null);
-  const [shopName, setShopName] = useState("Shop");
-  const [role, setRole] = useState("owner");
+  const { active, tick, userId } = useShop();
+  const shopId = active?.shop_id ?? null;
+  const shopName = active?.shop.name ?? "Shop";
+  const role = active?.role ?? "staff";
+  const isOwner = role === "owner" || !!active?.permissions.approve_day;
+
   const [salesTotal, setSalesTotal] = useState(0);
   const [salesCount, setSalesCount] = useState(0);
-  const [topItems, setTopItems] = useState<TopItem[]>([]);
+  const [cash, setCash] = useState(0);
+  const [transfer, setTransfer] = useState(0);
+  const [credit, setCredit] = useState(0);
+  const [collected, setCollected] = useState(0);
   const [finishedCount, setFinishedCount] = useState(0);
   const [lowCount, setLowCount] = useState(0);
   const [approved, setApproved] = useState(false);
@@ -38,84 +42,43 @@ export default function DayClosePage() {
   const [msg, setMsg] = useState<string | null>(null);
 
   const today = new Date().toISOString().slice(0, 10);
-  const isOwner = role === "owner";
 
   async function load() {
-    setLoading(true);
-    const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      router.push("/login");
-      return;
-    }
-
-    const { data: membership } = await supabase
-      .from("shop_members")
-      .select("shop_id, role, shops(name)")
-      .eq("user_id", user.id)
-      .limit(1)
-      .maybeSingle();
-
-    if (!membership) {
-      router.push("/onboarding");
-      return;
-    }
-
-    if (membership.role !== "owner") {
-      setRole(membership.role);
-      setShopName((membership.shops as unknown as { name: string }).name);
+    if (!shopId || !isOwner) {
       setLoading(false);
       return;
     }
-
-    setShopId(membership.shop_id);
-    setRole(membership.role);
-    setShopName((membership.shops as unknown as { name: string }).name);
-
+    setLoading(true);
+    const supabase = createClient();
     const start = `${today}T00:00:00`;
     const end = `${today}T23:59:59`;
 
     const { data: todaySales } = await supabase
       .from("sales")
-      .select("id, total")
-      .eq("shop_id", membership.shop_id)
+      .select("id, total, cash_amount, transfer_amount, balance_due")
+      .eq("shop_id", shopId)
       .gte("created_at", start)
       .lte("created_at", end);
 
     const rows = todaySales ?? [];
     setSalesCount(rows.length);
     setSalesTotal(rows.reduce((s, r) => s + Number(r.total || 0), 0));
+    setCash(rows.reduce((s, r) => s + Number(r.cash_amount || 0), 0));
+    setTransfer(rows.reduce((s, r) => s + Number(r.transfer_amount || 0), 0));
+    setCredit(rows.reduce((s, r) => s + Number(r.balance_due || 0), 0));
 
-    const saleIds = rows.map((r) => r.id);
-    if (saleIds.length > 0) {
-      const { data: items } = await supabase
-        .from("sale_items")
-        .select("product_name, quantity, line_total")
-        .in("sale_id", saleIds);
-
-      const map = new Map<string, TopItem>();
-      for (const it of items ?? []) {
-        const key = it.product_name;
-        const prev = map.get(key) || { name: key, qty: 0, revenue: 0 };
-        prev.qty += Number(it.quantity || 0);
-        prev.revenue += Number(it.line_total || 0);
-        map.set(key, prev);
-      }
-      const ranked = Array.from(map.values())
-        .sort((a, b) => b.revenue - a.revenue)
-        .slice(0, 5);
-      setTopItems(ranked);
-    } else {
-      setTopItems([]);
-    }
+    const { data: pays } = await supabase
+      .from("debt_payments")
+      .select("amount")
+      .eq("shop_id", shopId)
+      .gte("created_at", start)
+      .lte("created_at", end);
+    setCollected((pays ?? []).reduce((s, p) => s + Number(p.amount || 0), 0));
 
     const { data: products } = await supabase
       .from("products")
       .select("quantity")
-      .eq("shop_id", membership.shop_id);
-
+      .eq("shop_id", shopId);
     let finished = 0;
     let low = 0;
     for (const p of products ?? []) {
@@ -128,11 +91,10 @@ export default function DayClosePage() {
 
     const { data: existing } = await supabase
       .from("day_closes")
-      .select("id, approved, sales_total, sales_count")
-      .eq("shop_id", membership.shop_id)
+      .select("id, approved")
+      .eq("shop_id", shopId)
       .eq("close_date", today)
       .maybeSingle();
-
     if (existing) {
       setCloseId(existing.id);
       setApproved(existing.approved);
@@ -144,10 +106,9 @@ export default function DayClosePage() {
     const { data: pastRows } = await supabase
       .from("day_closes")
       .select("id, close_date, sales_total, sales_count, approved")
-      .eq("shop_id", membership.shop_id)
+      .eq("shop_id", shopId)
       .order("close_date", { ascending: false })
       .limit(14);
-
     setPast((pastRows as PastClose[]) ?? []);
     setLoading(false);
   }
@@ -155,93 +116,67 @@ export default function DayClosePage() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [shopId, tick, isOwner]);
 
   const story = useMemo(() => {
-    if (salesCount === 0) {
-      return `Today was quiet at ${shopName}. No sales were recorded yet. You can still save or approve the day if the shop is done — or come back after the next sale.`;
+    if (salesCount === 0 && collected === 0) {
+      return `Quiet day so far at ${shopName}. No sales recorded yet. You can still save the day if the shop is done — or come back after the next sale.`;
     }
-    const top =
-      topItems.length > 0
-        ? ` Top movers: ${topItems
-            .slice(0, 3)
-            .map((t) => `${t.name} (₦${t.revenue.toLocaleString()})`)
-            .join("; ")}.`
-        : "";
+    const money = `Money in today: cash ₦${cash.toLocaleString()}, transfer ₦${transfer.toLocaleString()}${credit > 0 ? `, credit given ₦${credit.toLocaleString()}` : ""}${collected > 0 ? `, old debt collected ₦${collected.toLocaleString()}` : ""}.`;
     const stockBit =
       finishedCount > 0 || lowCount > 0
-        ? ` Stock watch: ${finishedCount} finished item${finishedCount === 1 ? "" : "s"}${lowCount ? `, ${lowCount} running low` : ""}.`
-        : " Stock looks steady — nothing flagged as finished.";
-    return `Here’s how ${shopName} did today. You closed ${salesCount} sale${salesCount === 1 ? "" : "s"} for ₦${salesTotal.toLocaleString()} in total.${top}${stockBit} When this matches what you saw on the floor, Approve the day and rest easy.`;
-  }, [shopName, salesCount, salesTotal, topItems, finishedCount, lowCount]);
+        ? ` Stock watch: ${finishedCount} finished, ${lowCount} low.`
+        : " Stock looks steady.";
+    return `Here’s ${shopName} today. ${salesCount} sale${salesCount === 1 ? "" : "s"} for ₦${salesTotal.toLocaleString()} in goods. ${money}${stockBit} When this matches the floor, Approve the day and rest easy.`;
+  }, [shopName, salesCount, salesTotal, cash, transfer, credit, collected, finishedCount, lowCount]);
 
   async function saveClose(approve: boolean) {
     if (!shopId || !isOwner) return;
     setSaving(true);
     setError(null);
-    setMsg(null);
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
     const payload = {
       shop_id: shopId,
       close_date: today,
       sales_total: salesTotal,
       sales_count: salesCount,
       approved: approve,
-      approved_by: approve ? user?.id ?? null : null,
+      approved_by: approve ? userId : null,
       approved_at: approve ? new Date().toISOString() : null,
       notes: story,
     };
-
     if (closeId) {
-      const { error: err } = await supabase
-        .from("day_closes")
-        .update(payload)
-        .eq("id", closeId);
+      const { error: err } = await supabase.from("day_closes").update(payload).eq("id", closeId);
       if (err) setError(err.message);
       else {
         setApproved(approve);
-        setMsg(
-          approve
-            ? "Day approved. You can relax — today’s books are sealed."
-            : "Day totals saved. Approve when you’re ready."
-        );
+        setMsg(approve ? "Day approved. You’re done." : "Snapshot saved.");
       }
     } else {
-      const { data, error: err } = await supabase
-        .from("day_closes")
-        .insert(payload)
-        .select("id")
-        .single();
+      const { data, error: err } = await supabase.from("day_closes").insert(payload).select("id").single();
       if (err) setError(err.message);
       else {
         setCloseId(data.id);
         setApproved(approve);
-        setMsg(
-          approve
-            ? "Day approved. You can relax — today’s books are sealed."
-            : "Day totals saved. Approve when you’re ready."
-        );
+        setMsg(approve ? "Day approved. You’re done." : "Snapshot saved.");
       }
     }
     setSaving(false);
     await load();
   }
 
-  if (!loading && !isOwner) {
+  if (!active) {
+    return (
+      <main className="min-h-screen flex items-center justify-center text-sm text-gray-500">Loading…</main>
+    );
+  }
+
+  if (!isOwner) {
     return (
       <main className="min-h-screen app-mesh flex items-center justify-center px-4">
-        <div className="max-w-sm bg-white rounded-2xl p-6 text-center shadow-sm">
+        <div className="max-w-sm bg-white rounded-2xl p-6 text-center">
           <p className="text-sm font-semibold text-navy">Owner only</p>
-          <p className="text-xs text-gray-500 mt-2">
-            Day close and Approve the day are for the shop owner. Use Sales on the desk.
-          </p>
-          <Link href="/sales" className="inline-block mt-4 text-sm font-semibold text-navy underline">
-            Go to Sales
-          </Link>
+          <Link href="/sales" className="text-sm text-navy underline mt-3 inline-block">Sales</Link>
         </div>
       </main>
     );
@@ -252,99 +187,42 @@ export default function DayClosePage() {
       {loading && <p className="text-sm text-gray-500">Loading today’s story…</p>}
       {!loading && (
         <>
-          <div className="rounded-2xl bg-white border border-gray-100 p-5 shadow-sm">
-            <p className="text-[10px] font-semibold text-gold tracking-wide uppercase">
-              End of day · {today}
-            </p>
+          <div className="rounded-2xl bg-white border p-5 shadow-sm">
+            <p className="text-[10px] font-semibold text-gold uppercase">End of day · {today}</p>
             <p className="text-sm text-navy leading-relaxed mt-3">{story}</p>
           </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-2xl bg-white border border-gray-100 p-4 shadow-sm">
-              <p className="text-[11px] text-gray-500 font-semibold uppercase">Sales</p>
-              <p className="text-2xl font-bold text-navy mt-1">{salesCount}</p>
-            </div>
-            <div className="rounded-2xl bg-white border border-gray-100 p-4 shadow-sm">
-              <p className="text-[11px] text-gray-500 font-semibold uppercase">Total</p>
-              <p className="text-2xl font-bold text-navy mt-1">
-                ₦{salesTotal.toLocaleString()}
-              </p>
-            </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Mini label="Sales" value={String(salesCount)} />
+            <Mini label="Goods total" value={`₦${salesTotal.toLocaleString()}`} />
+            <Mini label="Cash" value={`₦${cash.toLocaleString()}`} />
+            <Mini label="Transfer" value={`₦${transfer.toLocaleString()}`} />
+            <Mini label="Credit given" value={`₦${credit.toLocaleString()}`} />
+            <Mini label="Debt collected" value={`₦${collected.toLocaleString()}`} />
           </div>
-
-          {topItems.length > 0 && (
-            <div className="rounded-2xl bg-white border border-gray-100 p-4 shadow-sm">
-              <p className="text-xs font-semibold text-gray-500 mb-2">What moved today</p>
-              <ul className="space-y-1.5">
-                {topItems.map((t) => (
-                  <li key={t.name} className="flex justify-between text-sm">
-                    <span className="text-navy truncate">{t.name}</span>
-                    <span className="text-gray-600 shrink-0">
-                      {t.qty} · ₦{t.revenue.toLocaleString()}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="rounded-2xl bg-white border border-gray-100 p-4 shadow-sm">
+          <div className="rounded-2xl bg-white border p-4">
             <p className="text-sm font-semibold text-navy">
-              {approved ? "✅ Day approved — you’re done" : "Day still open"}
-            </p>
-            <p className="text-xs text-gray-500 mt-1">
-              {approved
-                ? "Today’s numbers are sealed. Open a new day tomorrow."
-                : "Review the story above. Approve when it matches the floor."}
+              {approved ? "✅ Day approved" : "Day still open"}
             </p>
           </div>
-
-          {error && (
-            <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>
-          )}
-          {msg && (
-            <p className="text-sm text-emerald-800 bg-emerald-50 rounded-xl px-3 py-2">{msg}</p>
-          )}
-
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              disabled={saving || approved}
-              onClick={() => saveClose(false)}
-              className="rounded-xl border border-gray-200 bg-white py-3 text-sm font-semibold text-navy disabled:opacity-50"
-            >
-              Save day snapshot
-            </button>
-            <button
-              type="button"
-              disabled={saving || approved}
-              onClick={() => saveClose(true)}
-              className="rounded-xl bg-navy text-white py-3.5 text-sm font-semibold disabled:opacity-50"
-            >
-              {approved ? "Already approved" : "✅ Approve the day — I’m good"}
-            </button>
-          </div>
-
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          {msg && <p className="text-sm text-emerald-700">{msg}</p>}
+          <button type="button" disabled={saving || approved} onClick={() => saveClose(false)} className="w-full rounded-xl border py-3 text-sm font-semibold disabled:opacity-50">
+            Save day snapshot
+          </button>
+          <button type="button" disabled={saving || approved} onClick={() => saveClose(true)} className="w-full rounded-xl bg-navy text-white py-3.5 text-sm font-semibold disabled:opacity-50">
+            {approved ? "Already approved" : "✅ Approve the day — I’m good"}
+          </button>
           {past.length > 0 && (
-            <div className="pt-4">
+            <div>
               <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Recent days</p>
               <ul className="space-y-2">
                 {past.map((d) => (
-                  <li
-                    key={d.id}
-                    className="rounded-xl bg-white border border-gray-100 px-4 py-3 flex justify-between text-sm shadow-sm"
-                  >
+                  <li key={d.id} className="rounded-xl bg-white border px-4 py-3 flex justify-between text-sm">
                     <div>
                       <p className="font-medium text-navy">{d.close_date}</p>
-                      <p className="text-[11px] text-gray-500">
-                        {d.sales_count} sales · ₦{Number(d.sales_total).toLocaleString()}
-                      </p>
+                      <p className="text-[11px] text-gray-500">{d.sales_count} sales · ₦{Number(d.sales_total).toLocaleString()}</p>
                     </div>
-                    <span
-                      className={`text-xs font-semibold self-center ${
-                        d.approved ? "text-emerald-600" : "text-amber-600"
-                      }`}
-                    >
+                    <span className={`text-xs font-semibold self-center ${d.approved ? "text-emerald-600" : "text-amber-600"}`}>
                       {d.approved ? "Approved" : "Saved"}
                     </span>
                   </li>
@@ -362,7 +240,7 @@ export default function DayClosePage() {
       <main className="md:hidden min-h-screen app-mesh pb-24">
         <header className="bg-navy text-white px-4 py-3">
           <div className="max-w-lg mx-auto">
-            <BackButton light />
+            <div className="flex justify-between"><BackButton light /><ShopSwitcher light /></div>
             <div className="flex items-center gap-2 mt-2">
               <BrandMark size="sm" />
               <div>
@@ -375,20 +253,31 @@ export default function DayClosePage() {
         <div className="max-w-lg mx-auto px-4 pt-4">{body}</div>
         <BottomNav role={role} />
       </main>
-
       <div className="hidden md:flex min-h-screen bg-[#E8ECF2]">
         <DeskSidebar shopName={shopName} role={role} />
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="h-14 bg-white border-b border-gray-200 flex items-center gap-4 px-8">
-            <BackButton />
-            <div>
-              <h1 className="text-sm font-semibold text-navy">✅ Day close</h1>
-              <p className="text-xs text-gray-500">Today’s story & Approve the day</p>
+          <header className="h-14 bg-white border-b flex items-center justify-between px-8">
+            <div className="flex items-center gap-4">
+              <BackButton />
+              <div>
+                <h1 className="text-sm font-semibold text-navy">✅ Day close</h1>
+                <p className="text-xs text-gray-500">Cash · transfer · credit · approve</p>
+              </div>
             </div>
+            <ShopSwitcher />
           </header>
           <div className="p-8 max-w-xl">{body}</div>
         </div>
       </div>
     </>
+  );
+}
+
+function Mini({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-white border p-3">
+      <p className="text-[10px] text-gray-500 font-semibold uppercase">{label}</p>
+      <p className="text-sm font-bold text-navy mt-0.5">{value}</p>
+    </div>
   );
 }
