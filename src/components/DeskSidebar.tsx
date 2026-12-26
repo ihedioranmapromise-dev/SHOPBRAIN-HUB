@@ -21,6 +21,7 @@ export function DeskSidebar({
     { href: "/desk", emoji: "💻", label: "Overview", show: true },
     { href: "/products", emoji: "📦", label: "Stock", show: perms?.view_stock !== false },
     { href: "/sales", emoji: "🧾", label: "Sales", show: perms?.sell !== false },
+    { href: "/debt", emoji: "📒", label: "Debt", show: !!perms?.credit || role === "owner" },
     { href: "/day-close", emoji: "✅", label: "Day close", show: !!perms?.approve_day || role === "owner" },
     { href: "/phone", emoji: "📱", label: "Phone view", show: !!perms?.phone || role === "owner" },
     { href: "/staff", emoji: "👥", label: "Staff", show: !!perms?.manage_team || role === "owner" },
