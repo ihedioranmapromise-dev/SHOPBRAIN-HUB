@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/BrandMark";
+import { SELLER_PERMISSIONS, type Permissions } from "@/lib/permissions";
 
 export default function JoinPage() {
   return (
@@ -104,7 +105,6 @@ function JoinInner() {
       return;
     }
 
-    // Optional: prefer matching email
     if (
       user.email &&
       invite.email &&
@@ -117,17 +117,24 @@ function JoinInner() {
       return;
     }
 
+    let perms: Permissions = { ...SELLER_PERMISSIONS };
+    try {
+      const raw = localStorage.getItem(`shopbrain_invite_perms_${token}`);
+      if (raw) perms = { ...SELLER_PERMISSIONS, ...JSON.parse(raw) };
+    } catch {
+      /* default seller */
+    }
+
     const { error: memErr } = await supabase.from("shop_members").insert({
       shop_id: invite.shop_id,
       user_id: user.id,
       role: "staff",
       display_name: invite.display_name || user.email?.split("@")[0] || "Staff",
+      permissions: perms,
     });
 
     if (memErr) {
-      if (memErr.message.includes("duplicate") || memErr.code === "23505") {
-        // already member
-      } else {
+      if (!(memErr.message.includes("duplicate") || memErr.code === "23505")) {
         setMessage(memErr.message);
         setWorking(false);
         return;
@@ -138,6 +145,12 @@ function JoinInner() {
       .from("shop_invites")
       .update({ status: "accepted", accepted_at: new Date().toISOString() })
       .eq("id", invite.id);
+
+    try {
+      localStorage.removeItem(`shopbrain_invite_perms_${token}`);
+    } catch {
+      /* */
+    }
 
     setStatus("done");
     setWorking(false);
@@ -155,16 +168,15 @@ function JoinInner() {
           </p>
         </div>
         <div className="bg-white/90 rounded-2xl border border-white shadow-lg p-6 space-y-4">
-          <h1 className="text-lg font-bold text-navy">Join as staff</h1>
+          <h1 className="text-lg font-bold text-navy">Join team</h1>
           {status === "loading" && <p className="text-sm text-gray-500">Checking invite…</p>}
-          {status === "error" && (
-            <p className="text-sm text-red-600">{message}</p>
-          )}
+          {status === "error" && <p className="text-sm text-red-600">{message}</p>}
           {status === "need-auth" && (
             <>
               <p className="text-sm text-gray-600">
                 You’re invited to <strong>{shopName}</strong>
-                {inviteEmail ? ` (${inviteEmail})` : ""}. Log in or create an account, then open
+                {displayName ? ` as ${displayName}` : ""}
+                {inviteEmail ? ` (${inviteEmail})` : ""}. Create an account or log in, then open
                 this link again.
               </p>
               <Link
@@ -184,8 +196,8 @@ function JoinInner() {
           {status === "ready" && (
             <>
               <p className="text-sm text-gray-600">
-                Join <strong>{shopName}</strong> as desk staff
-                {displayName ? ` (${displayName})` : ""}.
+                Join <strong>{shopName}</strong>
+                {displayName ? ` as ${displayName}` : ""}.
               </p>
               {message && <p className="text-sm text-red-600">{message}</p>}
               <button
@@ -194,7 +206,7 @@ function JoinInner() {
                 onClick={accept}
                 className="w-full rounded-xl bg-navy text-white font-semibold py-3 text-sm disabled:opacity-60"
               >
-                {working ? "Joining…" : "Accept & join desk"}
+                {working ? "Joining…" : "Accept & join"}
               </button>
             </>
           )}
