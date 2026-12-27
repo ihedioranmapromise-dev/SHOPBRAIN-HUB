@@ -6,7 +6,7 @@
   --navy: #1e2a3a;
   --navy-dark: #121a24;
   --gold: #c5a55a;
-  --surface: #eef1f6;
+  --surface: #e8ecf2;
   --card: #ffffff;
 }
 
@@ -18,12 +18,12 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Soft app mesh background */
 .app-mesh {
   background:
-    radial-gradient(ellipse 80% 50% at 10% -10%, rgba(197, 165, 90, 0.18), transparent),
-    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(30, 42, 58, 0.12), transparent),
-    #eef1f6;
+    radial-gradient(ellipse 80% 50% at 10% -10%, rgba(197, 165, 90, 0.2), transparent),
+    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(30, 42, 58, 0.14), transparent),
+    linear-gradient(180deg, #eef2f7 0%, #e4e9f0 100%);
+  min-height: 100vh;
 }
 
 .app-mesh-dark {
@@ -31,4 +31,23 @@ body {
     radial-gradient(ellipse 70% 45% at 20% 0%, rgba(197, 165, 90, 0.22), transparent),
     radial-gradient(ellipse 50% 40% at 90% 20%, rgba(255, 255, 255, 0.06), transparent),
     #121a24;
+}
+
+/* Instant feel: pages stay painted */
+.page-shell {
+  animation: fadeIn 0.18s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0.92; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.card-lift {
+  @apply rounded-2xl border border-white/80 bg-white/95 shadow-sm backdrop-blur-sm;
+}
+
+/* Soft skeleton */
+.skeleton {
+  @apply animate-pulse rounded-lg bg-gray-200/80;
 }
