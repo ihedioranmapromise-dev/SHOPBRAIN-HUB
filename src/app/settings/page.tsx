@@ -9,6 +9,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { BackButton } from "@/components/BackButton";
 import { DeskSidebar } from "@/components/DeskSidebar";
 import { ShopSwitcher } from "@/components/ShopSwitcher";
+import { ReceiptAccessNote } from "@/components/ReceiptAccessNote";
 import { useShop } from "@/lib/shop-context";
 
 export default function SettingsPage() {
@@ -147,6 +148,8 @@ export default function SettingsPage() {
         <p className="text-[11px] text-gray-500">{memberships.length} location(s)</p>
       </div>
 
+      {isOwner && <ReceiptAccessNote />}
+
       {isOwner ? (
         <form onSubmit={save} className="card-lift p-4 space-y-3">
           <p className="text-sm font-semibold text-navy">This location</p>
@@ -263,7 +266,7 @@ export default function SettingsPage() {
               <BackButton />
               <div>
                 <h1 className="text-sm font-semibold text-navy">⚙️ Settings</h1>
-                <p className="text-xs text-gray-500">Receipt · business type · location</p>
+                <p className="text-xs text-gray-500">Receipt · access · location</p>
               </div>
             </div>
             <ShopSwitcher />
