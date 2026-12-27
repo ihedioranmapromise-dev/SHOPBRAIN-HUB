@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/BrandMark";
@@ -29,11 +29,11 @@ type Line = {
   quantity: number;
   line_total: number;
   unit_price: number;
+  product_id?: string;
 };
 
 export default function ReceiptPage() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
   const { active, userId } = useShop();
   const [sale, setSale] = useState<Sale | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -45,10 +45,19 @@ export default function ReceiptPage() {
   const [voidReason, setVoidReason] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
 
-  const isOwner = active?.role === "owner";
+  const canView =
+    active?.role === "owner" ||
+    !!active?.permissions.view_receipts ||
+    !!active?.permissions.sell;
+  const canVoid =
+    active?.role === "owner" || !!active?.permissions.void_receipts;
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !active) return;
+    if (!canView) {
+      setError("You do not have permission to view receipts. Ask the owner under Staff → Access.");
+      return;
+    }
     (async () => {
       const supabase = createClient();
       const { data: s, error: err } = await supabase
@@ -63,17 +72,21 @@ export default function ReceiptPage() {
         setError(err?.message || "Receipt not found");
         return;
       }
+      if (active.shop_id && s.shop_id !== active.shop_id) {
+        setError("This receipt belongs to another location.");
+        return;
+      }
       setSale(s as Sale);
 
       const { data: items } = await supabase
         .from("sale_items")
-        .select("product_name, quantity, line_total, unit_price")
+        .select("product_name, quantity, line_total, unit_price, product_id")
         .eq("sale_id", id);
       setLines((items as Line[]) ?? []);
 
       const { data: shop } = await supabase
         .from("shops")
-        .select("name, phone, receipt_header, receipt_footer, address")
+        .select("name, phone, receipt_header, receipt_footer")
         .eq("id", s.shop_id)
         .single();
 
@@ -84,7 +97,7 @@ export default function ReceiptPage() {
         setFooter(shop.receipt_footer || "Thank you · Powered by ShopBrain");
       }
     })();
-  }, [id]);
+  }, [id, active, canView]);
 
   function printReceipt() {
     window.print();
@@ -114,34 +127,33 @@ export default function ReceiptPage() {
   }
 
   async function voidSale() {
-    if (!sale || !isOwner) return;
+    if (!sale || !canVoid) return;
     if (!voidReason.trim()) {
       setError("Reason required to void");
       return;
     }
-    if (!confirm("Void this receipt? Stock will be restored. This cannot be undone silently.")) return;
+    if (!confirm("Void this receipt? Stock will be restored.")) return;
 
     const supabase = createClient();
-    // restore stock
     for (const line of lines) {
-      const { data: items } = await supabase
-        .from("sale_items")
-        .select("product_id, quantity")
-        .eq("sale_id", sale.id);
-      for (const it of items ?? []) {
-        if (!it.product_id) continue;
-        const { data: prod } = await supabase
-          .from("products")
-          .select("quantity")
-          .eq("id", it.product_id)
-          .single();
-        if (prod) {
-          const next = Number(prod.quantity) + Number(it.quantity);
-          await supabase
-            .from("products")
-            .update({ quantity: next })
-            .eq("id", it.product_id);
-        }
+      if (!line.product_id) continue;
+      const { data: prod } = await supabase
+        .from("products")
+        .select("quantity")
+        .eq("id", line.product_id)
+        .single();
+      if (prod) {
+        const next = Number(prod.quantity) + Number(line.quantity);
+        await supabase.from("products").update({ quantity: next }).eq("id", line.product_id);
+        await supabase.from("stock_movements").insert({
+          shop_id: sale.shop_id,
+          product_id: line.product_id,
+          kind: "adjust",
+          quantity_delta: Number(line.quantity),
+          quantity_after: next,
+          reason: `Void ${sale.receipt_number || sale.id}: ${voidReason.trim()}`,
+          created_by: userId,
+        });
       }
     }
 
@@ -161,6 +173,30 @@ export default function ReceiptPage() {
       setMsg("Receipt voided · stock restored");
       setSale({ ...sale, voided: true, void_reason: voidReason.trim() });
     }
+  }
+
+  if (!active) {
+    return (
+      <main className="min-h-screen flex items-center justify-center text-sm text-gray-500">
+        Opening…
+      </main>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <main className="min-h-screen app-mesh flex items-center justify-center px-4">
+        <div className="max-w-sm bg-white rounded-2xl p-6 text-center space-y-3">
+          <p className="text-sm font-semibold text-navy">No receipt access</p>
+          <p className="text-xs text-gray-500">
+            The owner can enable <strong>View receipts</strong> for you under Staff → Access.
+          </p>
+          <Link href="/sales" className="text-sm text-navy underline">
+            Back to sales
+          </Link>
+        </div>
+      </main>
+    );
   }
 
   if (error && !sale) {
@@ -199,11 +235,7 @@ export default function ReceiptPage() {
           <Link href="/sales" className="rounded-xl border text-sm px-4 py-2.5">Sales</Link>
         </div>
 
-        {/* Printable document */}
-        <article
-          id="receipt-doc"
-          className="rounded-2xl bg-white border border-gray-200 shadow-sm p-6 font-mono text-sm print:shadow-none print:border-0"
-        >
+        <article id="receipt-doc" className="rounded-2xl bg-white border shadow-sm p-6 font-mono text-sm print:shadow-none print:border-0">
           {header && <p className="text-center text-xs text-gray-600 whitespace-pre-wrap mb-2">{header}</p>}
           <p className="text-center font-bold text-navy text-base font-sans">{shopName}</p>
           {shopPhone && <p className="text-center text-xs text-gray-500">{shopPhone}</p>}
@@ -246,11 +278,11 @@ export default function ReceiptPage() {
           <p className="text-center text-[11px] text-gray-500 mt-4 whitespace-pre-wrap">{footer}</p>
         </article>
 
-        {isOwner && !sale.voided && (
+        {canVoid && !sale.voided && (
           <div className="rounded-2xl bg-white border p-4 space-y-2 print:hidden">
             <p className="text-sm font-semibold text-navy">Void / correct</p>
             <p className="text-[11px] text-gray-500">
-              Use when the printed receipt was wrong. Stock is restored. History keeps this ID.
+              Owner enables this under Staff → Access → <strong>Void / correct receipts</strong>.
             </p>
             <input
               value={voidReason}
@@ -267,6 +299,13 @@ export default function ReceiptPage() {
             </button>
           </div>
         )}
+
+        {!canVoid && !sale.voided && (
+          <p className="text-[11px] text-gray-500 print:hidden">
+            Only people with <strong>Void / correct receipts</strong> can void. Owner sets this in Staff.
+          </p>
+        )}
+
         {msg && <p className="text-sm text-emerald-700 print:hidden">{msg}</p>}
         {error && <p className="text-sm text-red-600 print:hidden">{error}</p>}
       </div>
