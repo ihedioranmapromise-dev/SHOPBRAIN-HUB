@@ -13,7 +13,7 @@ const ALL: { href: string; emoji: string; label: string; roles: Role[] }[] = [
   { href: "/settings", emoji: "⚙️", label: "More", roles: ["owner", "staff"] },
 ];
 
-/** Phone only — hidden on laptop/desktop. Staff never see Phone. */
+/** Mobile bottom bar. Phone = owner only. Desk sidebar has no phone. */
 export function BottomNav({ role = "owner" }: { role?: string }) {
   const path = usePathname();
   const r: Role = role === "staff" ? "staff" : "owner";
@@ -30,18 +30,16 @@ export function BottomNav({ role = "owner" }: { role?: string }) {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center gap-0.5 min-w-[56px] py-1 rounded-lg ${
-                active ? "text-navy" : "text-gray-400"
+              className={`nav-tab flex flex-col items-center gap-0.5 min-w-[56px] py-1.5 rounded-xl ${
+                active
+                  ? "nav-tab-active text-navy bg-navy/8 ring-1 ring-gold/30"
+                  : "text-gray-400 hover:text-navy hover:bg-gray-50"
               }`}
             >
               <span className="text-lg leading-none" aria-hidden>
                 {item.emoji}
               </span>
-              <span
-                className={`text-[10px] font-medium ${
-                  active ? "text-navy" : "text-gray-400"
-                }`}
-              >
+              <span className={`text-[10px] font-semibold ${active ? "text-navy" : ""}`}>
                 {item.label}
               </span>
             </Link>
