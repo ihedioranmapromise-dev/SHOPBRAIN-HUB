@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/BrandMark";
 import { BottomNav } from "@/components/BottomNav";
@@ -9,6 +8,7 @@ import { BackButton } from "@/components/BackButton";
 import { DeskSidebar } from "@/components/DeskSidebar";
 import { ShopSwitcher } from "@/components/ShopSwitcher";
 import { OperatorGate } from "@/components/OperatorGate";
+import { PasswordField } from "@/components/PasswordField";
 import { useShop } from "@/lib/shop-context";
 import { hashPin } from "@/lib/operator";
 import {
@@ -18,7 +18,6 @@ import {
   ACCOUNTANT_PERMISSIONS,
   normalizePermissions,
   type Permissions,
-  type PermissionKey,
 } from "@/lib/permissions";
 
 type StaffRow = {
@@ -39,9 +38,12 @@ export default function StaffPage() {
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [perms, setPerms] = useState<Permissions>({ ...SELLER_PERMISSIONS });
   const [edit, setEdit] = useState<StaffRow | null>(null);
   const [editPassword, setEditPassword] = useState("");
+  const [editConfirm, setEditConfirm] = useState("");
+  const [share, setShare] = useState<{ name: string; text: string; link: string } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -58,7 +60,7 @@ export default function StaffPage() {
     if (err) {
       setError(
         err.message.includes("shop_staff")
-          ? "Run migrate_v7_staff_operators.sql in Supabase SQL Editor first."
+          ? "Run migrate_v7_staff_operators.sql in Supabase."
           : err.message
       );
       setList([]);
@@ -81,15 +83,36 @@ export default function StaffPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shopId, tick]);
 
+  function buildShare(staffName: string) {
+    const link =
+      typeof window !== "undefined" ? `${window.location.origin}/login` : "https://shopbrain-hub.vercel.app/login";
+    const text = [
+      `ShopBrain — ${shopName}`,
+      `Name: ${staffName}`,
+      `Open: ${link}`,
+      `Sign in with the owner device session, then choose your name at the desk and enter the password you were given.`,
+    ].join("\n");
+    return { name: staffName, text, link };
+  }
+
   async function createStaff(e: React.FormEvent) {
     e.preventDefault();
     if (!shopId || !isOwner) return;
-    if (!name.trim() || !password.trim()) {
-      setError("Name and password required");
+    if (!name.trim()) {
+      setError("Name required");
+      return;
+    }
+    if (!password.trim()) {
+      setError("Password required");
+      return;
+    }
+    if (password !== confirm) {
+      setError("Passwords do not match");
       return;
     }
     setSaving(true);
     setError(null);
+    setShare(null);
     const supabase = createClient();
     const { error: err } = await supabase.from("shop_staff").insert({
       shop_id: shopId,
@@ -102,21 +125,29 @@ export default function StaffPage() {
     if (err) {
       setError(
         err.message.includes("shop_staff")
-          ? "Run migrate_v7_staff_operators.sql in Supabase SQL Editor."
+          ? "Run migrate_v7_staff_operators.sql in Supabase."
           : err.message
       );
       return;
     }
-    setMsg(`${name.trim()} can open desk with their password`);
+    const staffName = name.trim();
+    setShare(buildShare(staffName));
+    setMsg("Created");
     setName("");
     setPassword("");
+    setConfirm("");
     setPerms({ ...SELLER_PERMISSIONS });
     await load();
   }
 
   async function saveEdit() {
     if (!edit) return;
+    if (editPassword && editPassword !== editConfirm) {
+      setError("Passwords do not match");
+      return;
+    }
     setSaving(true);
+    setError(null);
     const supabase = createClient();
     const patch: Record<string, unknown> = {
       display_name: edit.display_name,
@@ -130,14 +161,15 @@ export default function StaffPage() {
       setError(err.message);
       return;
     }
-    setMsg("Updated " + edit.display_name);
+    setMsg("Saved");
     setEdit(null);
     setEditPassword("");
+    setEditConfirm("");
     await load();
   }
 
   async function deactivate(id: string) {
-    if (!confirm("Remove this staff from the desk list?")) return;
+    if (!confirm("Remove this staff?")) return;
     const supabase = createClient();
     await supabase.from("shop_staff").update({ active: false }).eq("id", id);
     await load();
@@ -145,37 +177,38 @@ export default function StaffPage() {
 
   if (!active) {
     return (
-      <main className="min-h-screen flex items-center justify-center text-sm text-gray-500">Opening…</main>
+      <main className="min-h-screen flex items-center justify-center text-sm text-gray-500">…</main>
     );
   }
 
   if (!isOwner) {
     return (
       <main className="min-h-screen flex items-center justify-center px-4">
-        <p className="text-sm text-navy">Only owner manages staff.</p>
+        <p className="text-sm text-navy">No access</p>
       </main>
     );
   }
 
   const body = (
     <div className="space-y-4 page-shell">
-      <p className="text-xs text-gray-500">
-        Each person gets a <strong>name + password</strong> (no email). Sales show who was at the desk.
-        This shop’s staff list is separate from other locations.
-      </p>
-
-      {loading && <p className="text-sm text-gray-500">Loading…</p>}
+      {loading && <p className="text-sm text-gray-500">…</p>}
 
       <ul className="space-y-2">
         {list
           .filter((s) => s.active)
           .map((s) => (
             <li key={s.id} className="card-lift px-4 py-3 flex justify-between items-center gap-2">
-              <div>
-                <p className="text-sm font-semibold text-navy">{s.display_name}</p>
-                <p className="text-[11px] text-gray-400">Name + password login</p>
-              </div>
+              <p className="text-sm font-semibold text-navy">{s.display_name}</p>
               <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShare(buildShare(s.display_name));
+                  }}
+                  className="text-xs font-semibold text-navy"
+                >
+                  Share
+                </button>
                 <button type="button" onClick={() => setEdit(s)} className="text-xs font-semibold text-navy">
                   Edit
                 </button>
@@ -187,22 +220,54 @@ export default function StaffPage() {
           ))}
       </ul>
 
+      {share && (
+        <div className="card-lift p-4 space-y-2 border border-gold/30">
+          <p className="text-sm font-semibold text-navy">Share · {share.name}</p>
+          <p className="text-xs text-gray-600 break-all whitespace-pre-wrap">{share.text}</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="rounded-xl bg-navy text-white text-xs font-semibold px-3 py-2"
+              onClick={() => navigator.clipboard?.writeText(share.text)}
+            >
+              Copy
+            </button>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(share.text)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-xl border border-navy text-navy text-xs font-semibold px-3 py-2"
+            >
+              WhatsApp
+            </a>
+            <button type="button" className="text-xs text-gray-500 px-2" onClick={() => setShare(null)}>
+              Close
+            </button>
+          </div>
+          <p className="text-[11px] text-gray-400">Tell them the password privately — it is not in the link.</p>
+        </div>
+      )}
+
       {edit && (
-        <div className="card-lift p-4 space-y-3 border-gold/30">
+        <div className="card-lift p-4 space-y-3">
           <p className="text-sm font-semibold text-navy">Edit · {edit.display_name}</p>
           <input
             value={edit.display_name}
             onChange={(e) => setEdit({ ...edit, display_name: e.target.value })}
             className="w-full rounded-xl border px-3 py-2 text-sm"
-            placeholder="Name"
           />
-          <input
-            type="password"
+          <PasswordField
             value={editPassword}
-            onChange={(e) => setEditPassword(e.target.value)}
-            className="w-full rounded-xl border px-3 py-2 text-sm"
-            placeholder="New password (leave blank to keep)"
+            onChange={setEditPassword}
+            placeholder="New password (optional)"
           />
+          {editPassword ? (
+            <PasswordField
+              value={editConfirm}
+              onChange={setEditConfirm}
+              placeholder="Confirm password"
+            />
+          ) : null}
           <div className="space-y-2 max-h-48 overflow-y-auto">
             {PERMISSION_LABELS.map((p) => (
               <label key={p.key} className="flex gap-2 text-sm cursor-pointer">
@@ -216,10 +281,7 @@ export default function StaffPage() {
                     })
                   }
                 />
-                <span>
-                  <span className="font-medium">{p.label}</span>
-                  <span className="block text-[11px] text-gray-500">{p.hint}</span>
-                </span>
+                <span className="font-medium">{p.label}</span>
               </label>
             ))}
           </div>
@@ -239,18 +301,12 @@ export default function StaffPage() {
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Name e.g. Chinedu"
+          placeholder="Name"
           required
           className="w-full rounded-xl border px-3 py-2.5 text-sm"
         />
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Simple password"
-          required
-          className="w-full rounded-xl border px-3 py-2.5 text-sm"
-        />
+        <PasswordField value={password} onChange={setPassword} placeholder="Password" required />
+        <PasswordField value={confirm} onChange={setConfirm} placeholder="Confirm password" required />
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setPerms({ ...SELLER_PERMISSIONS })} className="text-[11px] px-2 py-1 rounded-lg bg-gray-100">
             Seller
@@ -275,9 +331,9 @@ export default function StaffPage() {
           ))}
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
-        {msg && <p className="text-sm text-emerald-700">{msg}</p>}
+        {msg && !share && <p className="text-sm text-emerald-700">{msg}</p>}
         <button type="submit" disabled={saving} className="w-full rounded-xl bg-navy text-white font-semibold py-3 text-sm">
-          {saving ? "Saving…" : "Create staff"}
+          {saving ? "…" : "Create"}
         </button>
       </form>
     </div>
@@ -288,11 +344,14 @@ export default function StaffPage() {
       <main className="md:hidden min-h-screen app-mesh pb-24">
         <header className="bg-navy text-white px-4 py-3">
           <div className="max-w-lg mx-auto">
-            <div className="flex justify-between"><BackButton light /><ShopSwitcher light /></div>
+            <div className="flex justify-between">
+              <BackButton light />
+              <ShopSwitcher light />
+            </div>
             <div className="flex items-center gap-2 mt-2">
               <BrandMark size="sm" />
               <div>
-                <p className="text-[10px] text-gold font-semibold">👥 STAFF</p>
+                <p className="text-[10px] text-gold font-semibold">STAFF</p>
                 <h1 className="font-semibold text-sm">{shopName}</h1>
               </div>
             </div>
@@ -307,10 +366,7 @@ export default function StaffPage() {
           <header className="h-14 bg-white border-b flex items-center justify-between px-8">
             <div className="flex items-center gap-4">
               <BackButton />
-              <div>
-                <h1 className="text-sm font-semibold text-navy">👥 Staff</h1>
-                <p className="text-xs text-gray-500">Name + password · this location only</p>
-              </div>
+              <h1 className="text-sm font-semibold text-navy">Staff</h1>
             </div>
             <ShopSwitcher />
           </header>
