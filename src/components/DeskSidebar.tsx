@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { BrandMark } from "@/components/BrandMark";
 import { ShopSwitcher } from "@/components/ShopSwitcher";
 import { useShop } from "@/lib/shop-context";
+import { useOperator } from "@/lib/operator-context";
 
 export function DeskSidebar({
   shopName,
@@ -15,18 +16,19 @@ export function DeskSidebar({
 }) {
   const path = usePathname();
   const { active } = useShop();
-  const perms = active?.permissions;
+  const { operator, operatorLabel, signOutOperator } = useOperator();
+  const perms = operator?.permissions || active?.permissions;
 
+  // Desk is laptop/desktop only — no Phone view link here
   const nav = [
     { href: "/desk", emoji: "💻", label: "Overview", show: true },
-    { href: "/products", emoji: "📦", label: "Stock", show: perms?.view_stock !== false },
-    { href: "/sales", emoji: "🧾", label: "Sales", show: perms?.sell !== false },
-    { href: "/money", emoji: "💰", label: "Money", show: !!perms?.credit || role === "owner" },
-    { href: "/day-close", emoji: "✅", label: "Day close", show: !!perms?.approve_day || role === "owner" },
-    { href: "/phone", emoji: "📱", label: "Phone view", show: !!perms?.phone || role === "owner" },
-    { href: "/staff", emoji: "👥", label: "Staff", show: !!perms?.manage_team || role === "owner" },
+    { href: "/products", emoji: "📦", label: "Stock", show: role === "owner" || perms?.view_stock !== false },
+    { href: "/sales", emoji: "🧾", label: "Sales", show: role === "owner" || perms?.sell !== false },
+    { href: "/money", emoji: "💰", label: "Money", show: role === "owner" || !!perms?.credit },
+    { href: "/day-close", emoji: "✅", label: "Day close", show: role === "owner" || !!perms?.approve_day || !!perms?.day_view },
+    { href: "/staff", emoji: "👥", label: "Staff", show: role === "owner" || !!perms?.manage_team },
     { href: "/locations", emoji: "📍", label: "Locations", show: role === "owner" },
-    { href: "/settings", emoji: "⚙️", label: "Settings", show: true },
+    { href: "/settings", emoji: "⚙️", label: "Settings", show: role === "owner" },
   ];
 
   return (
@@ -40,9 +42,19 @@ export function DeskSidebar({
           </div>
         </div>
         <ShopSwitcher light />
-        <p className="text-[11px] text-gray-400 capitalize">
-          {active?.display_name || role} · {role}
-        </p>
+        <div className="rounded-lg bg-white/8 px-3 py-2">
+          <p className="text-[10px] text-gray-400 uppercase tracking-wide">At desk</p>
+          <p className="text-sm font-semibold text-gold truncate">{operatorLabel}</p>
+          {operator && (
+            <button
+              type="button"
+              onClick={signOutOperator}
+              className="text-[10px] text-gray-400 underline mt-1 hover:text-white"
+            >
+              Switch person
+            </button>
+          )}
+        </div>
       </div>
       <nav className="flex-1 px-3 py-4 space-y-0.5">
         {nav
@@ -54,10 +66,10 @@ export function DeskSidebar({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
+                className={`nav-tab flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${
                   activePath
-                    ? "bg-white/12 text-white font-medium"
-                    : "text-gray-400 hover:bg-white/6 hover:text-white"
+                    ? "nav-tab-active bg-white/15 text-white font-semibold ring-1 ring-gold/40"
+                    : "text-gray-400 hover:bg-white/10 hover:text-white"
                 }`}
               >
                 <span className="text-base w-6 text-center">{item.emoji}</span>
@@ -66,6 +78,9 @@ export function DeskSidebar({
             );
           })}
       </nav>
+      <p className="px-5 py-3 text-[10px] text-gray-500 border-t border-white/10">
+        Desk only · Phone is separate
+      </p>
     </aside>
   );
 }

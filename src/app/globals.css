@@ -33,21 +33,36 @@ body {
     #121a24;
 }
 
-/* Instant feel: pages stay painted */
 .page-shell {
-  animation: fadeIn 0.18s ease-out;
+  animation: fadeIn 0.2s ease-out;
 }
 
 @keyframes fadeIn {
-  from { opacity: 0.92; transform: translateY(2px); }
+  from { opacity: 0.9; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .card-lift {
-  @apply rounded-2xl border border-white/80 bg-white/95 shadow-sm backdrop-blur-sm;
+  @apply rounded-2xl border border-white/80 bg-white/95 shadow-sm backdrop-blur-sm transition-shadow duration-200;
+}
+.card-lift:hover {
+  box-shadow: 0 8px 24px rgba(30, 42, 58, 0.08);
 }
 
-/* Soft skeleton */
+.nav-tab {
+  @apply transition-all duration-200 ease-out;
+}
+.nav-tab:hover {
+  transform: translateY(-1px);
+}
+.nav-tab-active {
+  @apply shadow-md;
+}
+
 .skeleton {
   @apply animate-pulse rounded-lg bg-gray-200/80;
+}
+
+.animate-in {
+  animation: fadeIn 0.25s ease-out;
 }
