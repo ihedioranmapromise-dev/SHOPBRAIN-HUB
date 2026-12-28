@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
+import { DeviceMockups } from "@/components/DeviceMockups";
 
 export default function HomePage() {
   return (
@@ -12,21 +13,19 @@ export default function HomePage() {
           </p>
         </div>
 
-        <div className="mt-10 flex-1 flex flex-col justify-center">
-          <h1 className="text-2xl sm:text-3xl font-bold leading-snug text-center">
-            Phone + desk accounting
-            <br />
-            <span className="text-gold">for real shops</span>
+        <div className="mt-6 flex-1 flex flex-col justify-center">
+          <DeviceMockups />
+
+          <h1 className="text-2xl sm:text-3xl font-bold leading-snug text-center mt-6">
+            One system. Two faces.
           </h1>
-          <p className="text-gray-400 text-sm text-center mt-4 leading-relaxed px-2">
-            <span className="text-white">📱 Phone</span> — owner live stock, lock, day status.
+          <p className="text-gray-400 text-sm text-center mt-3 leading-relaxed px-2">
+            <span className="text-white">📱 Phone</span> — owner live stock & lock.
             <br />
-            <span className="text-white">💻 Desk</span> — sales, receipts, staff names, day close.
-            <br />
-            Each location is its own space.
+            <span className="text-white">💻 Desk</span> — sales, receipts, day close.
           </p>
 
-          <div className="flex flex-col gap-3 mt-10">
+          <div className="flex flex-col gap-3 mt-8">
             <Link
               href="/signup"
               className="rounded-xl bg-gold text-navy-dark font-semibold px-6 py-3.5 text-sm text-center shadow-lg shadow-gold/20 transition hover:brightness-105"
@@ -41,8 +40,6 @@ export default function HomePage() {
             </Link>
           </div>
         </div>
-
-        <p className="text-xs text-gray-500 text-center pt-8">ShopBrain · production</p>
       </div>
     </main>
   );

@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Providers } from "./providers";
+import { RegisterSW } from "@/components/RegisterSW";
 
 export const metadata: Metadata = {
   title: "ShopBrain",
-  description: "Lite accounting for high-stock retail — phone + desk",
+  description: "Phone + desk accounting for high-stock retail",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
@@ -29,6 +30,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="min-h-screen antialiased">
         <Providers>{children}</Providers>
+        <RegisterSW />
       </body>
     </html>
   );
