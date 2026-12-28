@@ -7,7 +7,9 @@ import { BottomNav } from "@/components/BottomNav";
 import { BackButton } from "@/components/BackButton";
 import { DeskSidebar } from "@/components/DeskSidebar";
 import { ShopSwitcher } from "@/components/ShopSwitcher";
+import { OperatorGate } from "@/components/OperatorGate";
 import { useShop } from "@/lib/shop-context";
+import { useOperator } from "@/lib/operator-context";
 
 type Customer = { id: string; name: string; phone: string | null };
 
@@ -20,6 +22,7 @@ type DebtRow = {
 
 export default function MoneyPage() {
   const { active, tick, userId } = useShop();
+  const { operatorLabel } = useOperator();
   const shopId = active?.shop_id ?? null;
   const shopName = active?.shop.name ?? "Shop";
   const role = active?.role ?? "staff";
@@ -35,19 +38,31 @@ export default function MoneyPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [payCustomerId, setPayCustomerId] = useState("");
-  const [payAmount, setPayAmount] = useState("");
-  const [payMethod, setPayMethod] = useState<"cash" | "transfer">("cash");
+  const [cashPay, setCashPay] = useState("");
+  const [transferPay, setTransferPay] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const today = new Date().toISOString().slice(0, 10);
 
+  const selectedBalance = useMemo(() => {
+    const r = rows.find((x) => x.customer_id === payCustomerId);
+    return r?.balance ?? 0;
+  }, [rows, payCustomerId]);
+
+  const cashN = Number(cashPay) || 0;
+  const transferN = Number(transferPay) || 0;
+  const payTotal = cashN + transferN;
+  const overpay = selectedBalance > 0 && payTotal > selectedBalance + 0.009;
+  const underNote =
+    selectedBalance > 0 && payTotal > 0 && payTotal < selectedBalance - 0.009
+      ? selectedBalance - payTotal
+      : 0;
+
   async function load() {
     if (!shopId) return;
     setLoading(true);
     const supabase = createClient();
-    const start = `${today}T00:00:00`;
-    const end = `${today}T23:59:59`;
 
     const { data: cust } = await supabase
       .from("customers")
@@ -58,13 +73,16 @@ export default function MoneyPage() {
 
     const { data: sales } = await supabase
       .from("sales")
-      .select("customer_id, customer_name, balance_due, cash_amount, transfer_amount, amount_paid, created_at")
+      .select(
+        "customer_id, customer_name, balance_due, cash_amount, transfer_amount, amount_paid, created_at, voided"
+      )
       .eq("shop_id", shopId);
 
     let cash = 0;
     let transfer = 0;
     let credit = 0;
     for (const s of sales ?? []) {
+      if (s.voided) continue;
       const d = (s.created_at || "").slice(0, 10);
       if (d === today) {
         cash += Number(s.cash_amount || 0);
@@ -78,7 +96,7 @@ export default function MoneyPage() {
 
     const { data: payments } = await supabase
       .from("debt_payments")
-      .select("customer_id, amount, created_at, note")
+      .select("customer_id, amount, created_at, cash_amount, transfer_amount")
       .eq("shop_id", shopId);
 
     let collected = 0;
@@ -89,6 +107,7 @@ export default function MoneyPage() {
 
     const bal = new Map<string, { name: string; phone: string | null; balance: number }>();
     for (const s of sales ?? []) {
+      if (s.voided) continue;
       if (Number(s.balance_due || 0) <= 0) continue;
       const key = s.customer_id || s.customer_name || "unknown";
       const prev = bal.get(key) || {
@@ -142,7 +161,7 @@ export default function MoneyPage() {
       phone: phone.trim() || null,
     });
     if (err) {
-      setError(err.message.includes("customers") ? "Run migrate_v4_inventory_debt.sql" : err.message);
+      setError(err.message);
       return;
     }
     setName("");
@@ -154,19 +173,27 @@ export default function MoneyPage() {
   async function recordPayment(e: React.FormEvent) {
     e.preventDefault();
     if (!shopId || !payCustomerId) return;
-    const amount = Number(payAmount);
-    if (!amount || amount <= 0) {
-      setError("Enter a valid amount");
+    if (payTotal <= 0) {
+      setError("Enter cash and/or transfer amount");
+      return;
+    }
+    if (overpay) {
+      setError(
+        `Amount ₦${payTotal.toLocaleString()} is more than debt ₦${selectedBalance.toLocaleString()}. Fix the amounts.`
+      );
       return;
     }
     setError(null);
+    const amount = payTotal;
     const supabase = createClient();
     const { error: err } = await supabase.from("debt_payments").insert({
       shop_id: shopId,
       customer_id: payCustomerId,
       amount,
+      cash_amount: cashN,
+      transfer_amount: transferN,
       created_by: userId,
-      note: `Pay-off · ${payMethod}`,
+      note: `Pay-off · cash ₦${cashN} · transfer ₦${transferN} · by ${operatorLabel}`,
     });
     if (err) {
       setError(err.message);
@@ -181,23 +208,36 @@ export default function MoneyPage() {
       .gt("balance_due", 0)
       .order("created_at", { ascending: true });
 
-    let left = amount;
+    let leftCash = cashN;
+    let leftTransfer = transferN;
     for (const s of openSales ?? []) {
-      if (left <= 0) break;
-      const due = Number(s.balance_due);
-      const apply = Math.min(due, left);
-      const patch: Record<string, number> = {
-        balance_due: due - apply,
-        amount_paid: Number(s.amount_paid || 0) + apply,
-      };
-      if (payMethod === "cash") patch.cash_amount = Number(s.cash_amount || 0) + apply;
-      else patch.transfer_amount = Number(s.transfer_amount || 0) + apply;
-      await supabase.from("sales").update(patch).eq("id", s.id);
-      left -= apply;
+      if (leftCash + leftTransfer <= 0) break;
+      let due = Number(s.balance_due);
+      let applyCash = Math.min(due, leftCash);
+      due -= applyCash;
+      leftCash -= applyCash;
+      let applyTransfer = Math.min(due, leftTransfer);
+      leftTransfer -= applyTransfer;
+      const apply = applyCash + applyTransfer;
+      if (apply <= 0) continue;
+      await supabase
+        .from("sales")
+        .update({
+          balance_due: Number(s.balance_due) - apply,
+          amount_paid: Number(s.amount_paid || 0) + apply,
+          cash_amount: Number(s.cash_amount || 0) + applyCash,
+          transfer_amount: Number(s.transfer_amount || 0) + applyTransfer,
+        })
+        .eq("id", s.id);
     }
 
-    setPayAmount("");
-    setMsg(`Collected ₦${amount.toLocaleString()} (${payMethod})`);
+    setCashPay("");
+    setTransferPay("");
+    setMsg(
+      underNote > 0
+        ? `Collected ₦${amount.toLocaleString()}. Still owed ₦${underNote.toLocaleString()}.`
+        : `Debt cleared · ₦${amount.toLocaleString()} (cash + transfer)`
+    );
     await load();
   }
 
@@ -212,14 +252,14 @@ export default function MoneyPage() {
   if (!canMoney) {
     return (
       <main className="min-h-screen flex items-center justify-center px-4">
-        <p className="text-sm text-navy">No Money access — ask owner to enable Credit / debt.</p>
+        <p className="text-sm text-navy">No Money access.</p>
       </main>
     );
   }
 
   const body = (
-    <div className="space-y-4">
-      <p className="text-xs text-gray-500">Cash in · transfer in · credit given · pay off debt — one book.</p>
+    <div className="space-y-4 page-shell">
+      <p className="text-xs text-gray-500">This location only · {operatorLabel}</p>
 
       <div className="grid grid-cols-2 gap-2">
         <Stat label="Cash today" value={todayCash} />
@@ -228,7 +268,7 @@ export default function MoneyPage() {
         <Stat label="Debt collected today" value={todayCollected} tone="green" />
       </div>
 
-      <div className="rounded-2xl bg-white border p-4 shadow-sm">
+      <div className="card-lift p-4">
         <p className="text-[11px] text-gray-500 font-semibold uppercase">Still owed</p>
         <p className="text-2xl font-bold text-navy mt-1">₦{totalDebt.toLocaleString()}</p>
       </div>
@@ -236,7 +276,7 @@ export default function MoneyPage() {
       {loading && <p className="text-sm text-gray-500">Loading…</p>}
       <ul className="space-y-2">
         {rows.map((r) => (
-          <li key={r.customer_id} className="rounded-xl bg-white border px-4 py-3 flex justify-between">
+          <li key={r.customer_id} className="card-lift px-4 py-3 flex justify-between">
             <div>
               <p className="text-sm font-semibold text-navy">{r.name}</p>
               {r.phone && <p className="text-[11px] text-gray-500">{r.phone}</p>}
@@ -245,11 +285,11 @@ export default function MoneyPage() {
           </li>
         ))}
         {!loading && rows.length === 0 && (
-          <p className="text-sm text-gray-500">No open balances.</p>
+          <p className="text-sm text-gray-500">No open balances in this shop.</p>
         )}
       </ul>
 
-      <form onSubmit={recordPayment} className="rounded-2xl bg-white border p-4 space-y-2 shadow-sm">
+      <form onSubmit={recordPayment} className="card-lift p-4 space-y-2">
         <p className="text-sm font-semibold text-navy">Pay off debt</p>
         <select
           value={payCustomerId}
@@ -258,35 +298,68 @@ export default function MoneyPage() {
           className="w-full rounded-xl border px-3 py-2 text-sm bg-white"
         >
           <option value="">Customer</option>
-          {customers.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-          {rows.filter((r) => !customers.some((c) => c.id === r.customer_id)).map((r) => (
-            <option key={r.customer_id} value={r.customer_id}>{r.name}</option>
+          {rows.map((r) => (
+            <option key={r.customer_id} value={r.customer_id}>
+              {r.name} — ₦{r.balance.toLocaleString()}
+            </option>
           ))}
         </select>
-        <input
-          type="number"
-          value={payAmount}
-          onChange={(e) => setPayAmount(e.target.value)}
-          placeholder="Amount ₦"
-          required
-          className="w-full rounded-xl border px-3 py-2 text-sm"
-        />
-        <div className="flex gap-2">
-          <button type="button" onClick={() => setPayMethod("cash")} className={`flex-1 rounded-xl py-2 text-sm font-semibold ${payMethod === "cash" ? "bg-navy text-white" : "border"}`}>Cash</button>
-          <button type="button" onClick={() => setPayMethod("transfer")} className={`flex-1 rounded-xl py-2 text-sm font-semibold ${payMethod === "transfer" ? "bg-navy text-white" : "border"}`}>Transfer</button>
+        {payCustomerId && (
+          <p className="text-xs text-gray-500">
+            Balance due: <strong>₦{selectedBalance.toLocaleString()}</strong>
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] font-semibold text-gray-500">Cash ₦</label>
+            <input
+              value={cashPay}
+              onChange={(e) => setCashPay(e.target.value)}
+              className="w-full rounded-xl border px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-semibold text-gray-500">Transfer ₦</label>
+            <input
+              value={transferPay}
+              onChange={(e) => setTransferPay(e.target.value)}
+              className="w-full rounded-xl border px-3 py-2 text-sm"
+            />
+          </div>
         </div>
-        <button type="submit" className="w-full rounded-xl bg-navy text-white py-2.5 text-sm font-semibold">
+        <div className="rounded-xl bg-gray-50 px-3 py-2 text-xs space-y-1">
+          <div className="flex justify-between">
+            <span>Paying now</span>
+            <span className="font-semibold">₦{payTotal.toLocaleString()}</span>
+          </div>
+          {overpay && (
+            <p className="text-red-600 font-semibold">
+              Over debt by ₦{(payTotal - selectedBalance).toLocaleString()} — not allowed
+            </p>
+          )}
+          {!overpay && underNote > 0 && (
+            <p className="text-amber-700">After this, still owed ₦{underNote.toLocaleString()}</p>
+          )}
+          {!overpay && payTotal > 0 && underNote === 0 && selectedBalance > 0 && (
+            <p className="text-emerald-700 font-semibold">Matches debt — will clear</p>
+          )}
+        </div>
+        <button
+          type="submit"
+          disabled={overpay || payTotal <= 0}
+          className="w-full rounded-xl bg-navy text-white py-2.5 text-sm font-semibold disabled:opacity-50"
+        >
           Record collection
         </button>
       </form>
 
-      <form onSubmit={addCustomer} className="rounded-2xl bg-white border p-4 space-y-2 shadow-sm">
+      <form onSubmit={addCustomer} className="card-lift p-4 space-y-2">
         <p className="text-sm font-semibold text-navy">Add customer</p>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" required className="w-full rounded-xl border px-3 py-2 text-sm" />
         <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" className="w-full rounded-xl border px-3 py-2 text-sm" />
-        <button type="submit" className="w-full rounded-xl border border-navy text-navy py-2.5 text-sm font-semibold">Save customer</button>
+        <button type="submit" className="w-full rounded-xl border border-navy text-navy py-2.5 text-sm font-semibold">
+          Save customer
+        </button>
       </form>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -295,7 +368,7 @@ export default function MoneyPage() {
   );
 
   return (
-    <>
+    <OperatorGate>
       <main className="md:hidden min-h-screen app-mesh pb-24">
         <header className="bg-navy text-white px-4 py-3">
           <div className="max-w-lg mx-auto">
@@ -320,7 +393,7 @@ export default function MoneyPage() {
               <BackButton />
               <div>
                 <h1 className="text-sm font-semibold text-navy">💰 Money</h1>
-                <p className="text-xs text-gray-500">Cash · transfer · credit · collections</p>
+                <p className="text-xs text-gray-500">Cash + transfer collections · no silent overpay</p>
               </div>
             </div>
             <ShopSwitcher />
@@ -328,7 +401,7 @@ export default function MoneyPage() {
           <div className="p-8 max-w-lg">{body}</div>
         </div>
       </div>
-    </>
+    </OperatorGate>
   );
 }
 
@@ -336,7 +409,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: str
   const color =
     tone === "amber" ? "text-amber-700" : tone === "green" ? "text-emerald-700" : "text-navy";
   return (
-    <div className="rounded-xl bg-white border p-3 shadow-sm">
+    <div className="card-lift p-3">
       <p className="text-[10px] text-gray-500 font-semibold uppercase">{label}</p>
       <p className={`text-lg font-bold mt-0.5 ${color}`}>₦{value.toLocaleString()}</p>
     </div>
