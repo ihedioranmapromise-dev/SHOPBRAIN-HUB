@@ -11,6 +11,7 @@ import { OperatorGate } from "@/components/OperatorGate";
 import { PasswordField } from "@/components/PasswordField";
 import { useShop } from "@/lib/shop-context";
 import { hashPin } from "@/lib/operator";
+import { copyText } from "@/lib/clipboard";
 import {
   PERMISSION_LABELS,
   SELLER_PERMISSIONS,
@@ -47,6 +48,7 @@ export default function StaffPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   async function load() {
     if (!shopId) return;
@@ -92,9 +94,17 @@ export default function StaffPage() {
       `ShopBrain — ${shopName}`,
       `Name: ${staffName}`,
       `Open: ${link}`,
-      `Choose your name at the desk and enter the password you were given.`,
+      `Choose your name at the desk and enter your password.`,
     ].join("\n");
     return { name: staffName, text, link };
+  }
+
+  async function onCopyShare() {
+    if (!share) return;
+    const ok = await copyText(share.text);
+    setCopied(ok);
+    if (!ok) setError("Copy failed — select the text manually");
+    else setTimeout(() => setCopied(false), 2000);
   }
 
   async function createStaff(e: React.FormEvent) {
@@ -221,16 +231,22 @@ export default function StaffPage() {
       </ul>
 
       {share && (
-        <div className="card-lift p-4 space-y-2 border border-gold/30">
+        <div className="card-lift p-4 space-y-2 border border-teal-200">
           <p className="text-sm font-semibold text-navy">Share · {share.name}</p>
-          <p className="text-xs text-gray-600 break-all whitespace-pre-wrap">{share.text}</p>
+          <textarea
+            readOnly
+            value={share.text}
+            rows={5}
+            className="w-full rounded-xl border px-3 py-2 text-xs bg-gray-50"
+            onFocus={(e) => e.target.select()}
+          />
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               className="rounded-xl bg-navy text-white text-xs font-semibold px-3 py-2"
-              onClick={() => navigator.clipboard?.writeText(share.text)}
+              onClick={onCopyShare}
             >
-              Copy
+              {copied ? "Copied" : "Copy"}
             </button>
             <a
               href={`https://wa.me/?text=${encodeURIComponent(share.text)}`}
@@ -244,7 +260,6 @@ export default function StaffPage() {
               Close
             </button>
           </div>
-          <p className="text-[11px] text-gray-400">Password is not in the link — share it privately.</p>
         </div>
       )}
 
@@ -256,17 +271,9 @@ export default function StaffPage() {
             onChange={(e) => setEdit({ ...edit, display_name: e.target.value })}
             className="w-full rounded-xl border px-3 py-2 text-sm"
           />
-          <PasswordField
-            value={editPassword}
-            onChange={setEditPassword}
-            placeholder="New password (optional)"
-          />
+          <PasswordField value={editPassword} onChange={setEditPassword} placeholder="New password (optional)" />
           {editPassword ? (
-            <PasswordField
-              value={editConfirm}
-              onChange={setEditConfirm}
-              placeholder="Confirm password"
-            />
+            <PasswordField value={editConfirm} onChange={setEditConfirm} placeholder="Confirm password" />
           ) : null}
           <div className="space-y-2 max-h-48 overflow-y-auto">
             {PERMISSION_LABELS.map((p) => (
@@ -289,12 +296,7 @@ export default function StaffPage() {
             <button type="button" onClick={() => setEdit(null)} className="flex-1 rounded-xl border py-2 text-sm">
               Cancel
             </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={saveEdit}
-              className="flex-[2] rounded-xl bg-navy text-white py-2 text-sm font-semibold"
-            >
+            <button type="button" disabled={saving} onClick={saveEdit} className="flex-[2] rounded-xl bg-navy text-white py-2 text-sm font-semibold">
               Save
             </button>
           </div>
@@ -311,12 +313,7 @@ export default function StaffPage() {
           className="w-full rounded-xl border px-3 py-2.5 text-sm"
         />
         <PasswordField value={password} onChange={setPassword} placeholder="Password" required />
-        <PasswordField
-          value={confirmPassword}
-          onChange={setConfirmPassword}
-          placeholder="Confirm password"
-          required
-        />
+        <PasswordField value={confirmPassword} onChange={setConfirmPassword} placeholder="Confirm password" required />
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setPerms({ ...SELLER_PERMISSIONS })} className="text-[11px] px-2 py-1 rounded-lg bg-gray-100">
             Seller
@@ -361,7 +358,7 @@ export default function StaffPage() {
             <div className="flex items-center gap-2 mt-2">
               <BrandMark size="sm" />
               <div>
-                <p className="text-[10px] text-gold font-semibold">STAFF</p>
+                <p className="text-[10px] text-teal-300 font-semibold">STAFF</p>
                 <h1 className="font-semibold text-sm">{shopName}</h1>
               </div>
             </div>
@@ -370,10 +367,10 @@ export default function StaffPage() {
         <div className="max-w-lg mx-auto px-4 pt-4">{body}</div>
         <BottomNav role={role} />
       </main>
-      <div className="hidden md:flex min-h-screen bg-[#E8ECF2]">
+      <div className="hidden md:flex min-h-screen desk-canvas">
         <DeskSidebar shopName={shopName} role={role} />
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="h-14 bg-white border-b flex items-center justify-between px-8">
+          <header className="h-14 bg-white/80 backdrop-blur border-b flex items-center justify-between px-8">
             <div className="flex items-center gap-4">
               <BackButton />
               <h1 className="text-sm font-semibold text-navy">Staff</h1>
