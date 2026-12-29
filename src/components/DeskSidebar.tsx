@@ -19,12 +19,14 @@ export function DeskSidebar({
   const { operator, operatorLabel, signOutOperator } = useOperator();
   const perms = operator?.permissions || active?.permissions;
 
-  // Desk is laptop/desktop only — no Phone view link here
   const nav = [
     { href: "/desk", emoji: "💻", label: "Overview", show: true },
     { href: "/products", emoji: "📦", label: "Stock", show: role === "owner" || perms?.view_stock !== false },
     { href: "/sales", emoji: "🧾", label: "Sales", show: role === "owner" || perms?.sell !== false },
     { href: "/money", emoji: "💰", label: "Money", show: role === "owner" || !!perms?.credit },
+    { href: "/orders", emoji: "🛒", label: "Store orders", show: role === "owner" },
+    { href: "/reports", emoji: "📊", label: "Reports", show: role === "owner" },
+    { href: "/export", emoji: "⬇️", label: "Export", show: role === "owner" },
     { href: "/day-close", emoji: "✅", label: "Day close", show: role === "owner" || !!perms?.approve_day || !!perms?.day_view },
     { href: "/staff", emoji: "👥", label: "Staff", show: role === "owner" || !!perms?.manage_team },
     { href: "/locations", emoji: "📍", label: "Locations", show: role === "owner" },
@@ -37,26 +39,22 @@ export function DeskSidebar({
         <div className="flex items-center gap-3">
           <BrandMark size="sm" />
           <div className="min-w-0">
-            <p className="text-[10px] text-gold font-semibold tracking-widest uppercase">ShopBrain Desk</p>
+            <p className="text-[10px] text-teal-300 font-semibold tracking-widest uppercase">ShopBrain</p>
             <p className="text-sm font-semibold truncate mt-0.5">{shopName}</p>
           </div>
         </div>
         <ShopSwitcher light />
         <div className="rounded-lg bg-white/8 px-3 py-2">
           <p className="text-[10px] text-gray-400 uppercase tracking-wide">At desk</p>
-          <p className="text-sm font-semibold text-gold truncate">{operatorLabel}</p>
+          <p className="text-sm font-semibold text-teal-300 truncate">{operatorLabel}</p>
           {operator && (
-            <button
-              type="button"
-              onClick={signOutOperator}
-              className="text-[10px] text-gray-400 underline mt-1 hover:text-white"
-            >
+            <button type="button" onClick={signOutOperator} className="text-[10px] text-gray-400 underline mt-1 hover:text-white">
               Switch person
             </button>
           )}
         </div>
       </div>
-      <nav className="flex-1 px-3 py-4 space-y-0.5">
+      <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
         {nav
           .filter((i) => i.show)
           .map((item) => {
@@ -68,7 +66,7 @@ export function DeskSidebar({
                 href={item.href}
                 className={`nav-tab flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${
                   activePath
-                    ? "nav-tab-active bg-white/15 text-white font-semibold ring-1 ring-gold/40"
+                    ? "nav-tab-active bg-white/15 text-white font-semibold ring-1 ring-teal-400/40"
                     : "text-gray-400 hover:bg-white/10 hover:text-white"
                 }`}
               >
@@ -78,9 +76,10 @@ export function DeskSidebar({
             );
           })}
       </nav>
-      <p className="px-5 py-3 text-[10px] text-gray-500 border-t border-white/10">
-        Desk only · Phone is separate
-      </p>
+      <div className="px-5 py-3 text-[10px] text-gray-500 border-t border-white/10 space-y-1">
+        <Link href="/about" className="block hover:text-white">About</Link>
+        <Link href="/support" className="block hover:text-white">Support</Link>
+      </div>
     </aside>
   );
 }
