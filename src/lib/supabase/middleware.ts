@@ -41,10 +41,12 @@ export async function updateSession(request: NextRequest) {
     isAuthPage ||
     path.startsWith("/join") ||
     path.startsWith("/store") ||
+    path.startsWith("/staff-login") ||
     path.startsWith("/about") ||
     path.startsWith("/support") ||
     path.startsWith("/privacy") ||
-    path.startsWith("/terms");
+    path.startsWith("/terms") ||
+    path.startsWith("/api/staff");
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
