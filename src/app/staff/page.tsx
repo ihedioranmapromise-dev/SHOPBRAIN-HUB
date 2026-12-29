@@ -86,15 +86,16 @@ export default function StaffPage() {
   }, [shopId, tick]);
 
   function buildShare(staffName: string) {
-    const link =
+    const origin =
       typeof window !== "undefined"
-        ? `${window.location.origin}/login`
-        : "https://shopbrain-hub.vercel.app/login";
+        ? window.location.origin
+        : "https://shopbrain-hub.vercel.app";
+    const link = `${origin}/staff-login?shop=${encodeURIComponent(shopId || "")}&name=${encodeURIComponent(staffName)}`;
     const text = [
       `ShopBrain — ${shopName}`,
       `Name: ${staffName}`,
-      `Open: ${link}`,
-      `Choose your name at the desk and enter your password.`,
+      `Open this link, choose your name, enter your password:`,
+      link,
     ].join("\n");
     return { name: staffName, text, link };
   }
@@ -103,7 +104,7 @@ export default function StaffPage() {
     if (!share) return;
     const ok = await copyText(share.text);
     setCopied(ok);
-    if (!ok) setError("Copy failed — select the text manually");
+    if (!ok) setError("Copy failed — select the text in the box");
     else setTimeout(() => setCopied(false), 2000);
   }
 
@@ -236,10 +237,11 @@ export default function StaffPage() {
           <textarea
             readOnly
             value={share.text}
-            rows={5}
+            rows={6}
             className="w-full rounded-xl border px-3 py-2 text-xs bg-gray-50"
             onFocus={(e) => e.target.select()}
           />
+          <p className="text-[11px] text-gray-500 break-all">{share.link}</p>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
