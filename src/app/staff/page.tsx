@@ -12,6 +12,7 @@ import { PasswordField } from "@/components/PasswordField";
 import { useShop } from "@/lib/shop-context";
 import { hashPin } from "@/lib/operator";
 import { copyText } from "@/lib/clipboard";
+import { MIN_PASSWORD_LENGTH, validatePasswordMatch } from "@/lib/validation";
 import {
   PERMISSION_LABELS,
   SELLER_PERMISSIONS,
@@ -115,12 +116,9 @@ export default function StaffPage() {
       setError("Name required");
       return;
     }
-    if (!password.trim()) {
-      setError("Password required");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Passwords do not match");
+    const pwErr = validatePasswordMatch(password, confirmPassword);
+    if (pwErr) {
+      setError(pwErr);
       return;
     }
     setSaving(true);
@@ -155,9 +153,12 @@ export default function StaffPage() {
 
   async function saveEdit() {
     if (!edit) return;
-    if (editPassword && editPassword !== editConfirm) {
-      setError("Passwords do not match");
-      return;
+    if (editPassword) {
+      const pwErr = validatePasswordMatch(editPassword, editConfirm);
+      if (pwErr) {
+        setError(pwErr);
+        return;
+      }
     }
     setSaving(true);
     setError(null);
@@ -213,11 +214,7 @@ export default function StaffPage() {
             <li key={s.id} className="card-lift px-4 py-3 flex justify-between items-center gap-2">
               <p className="text-sm font-semibold text-navy">{s.display_name}</p>
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShare(buildShare(s.display_name))}
-                  className="text-xs font-semibold text-navy"
-                >
+                <button type="button" onClick={() => setShare(buildShare(s.display_name))} className="text-xs font-semibold text-navy">
                   Share
                 </button>
                 <button type="button" onClick={() => setEdit(s)} className="text-xs font-semibold text-navy">
@@ -234,28 +231,13 @@ export default function StaffPage() {
       {share && (
         <div className="card-lift p-4 space-y-2 border border-teal-200">
           <p className="text-sm font-semibold text-navy">Share · {share.name}</p>
-          <textarea
-            readOnly
-            value={share.text}
-            rows={6}
-            className="w-full rounded-xl border px-3 py-2 text-xs bg-gray-50"
-            onFocus={(e) => e.target.select()}
-          />
+          <textarea readOnly value={share.text} rows={6} className="w-full rounded-xl border px-3 py-2 text-xs bg-gray-50" onFocus={(e) => e.target.select()} />
           <p className="text-[11px] text-gray-500 break-all">{share.link}</p>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="rounded-xl bg-navy text-white text-xs font-semibold px-3 py-2"
-              onClick={onCopyShare}
-            >
+            <button type="button" className="rounded-xl bg-navy text-white text-xs font-semibold px-3 py-2" onClick={onCopyShare}>
               {copied ? "Copied" : "Copy"}
             </button>
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(share.text)}`}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-xl border border-navy text-navy text-xs font-semibold px-3 py-2"
-            >
+            <a href={`https://wa.me/?text=${encodeURIComponent(share.text)}`} target="_blank" rel="noreferrer" className="rounded-xl border border-navy text-navy text-xs font-semibold px-3 py-2">
               WhatsApp
             </a>
             <button type="button" className="text-xs text-gray-500 px-2" onClick={() => setShare(null)}>
@@ -268,73 +250,40 @@ export default function StaffPage() {
       {edit && (
         <div className="card-lift p-4 space-y-3">
           <p className="text-sm font-semibold text-navy">Edit · {edit.display_name}</p>
-          <input
-            value={edit.display_name}
-            onChange={(e) => setEdit({ ...edit, display_name: e.target.value })}
-            className="w-full rounded-xl border px-3 py-2 text-sm"
-          />
-          <PasswordField value={editPassword} onChange={setEditPassword} placeholder="New password (optional)" />
+          <input value={edit.display_name} onChange={(e) => setEdit({ ...edit, display_name: e.target.value })} className="w-full rounded-xl border px-3 py-2 text-sm" />
+          <PasswordField value={editPassword} onChange={setEditPassword} placeholder={`New password (min ${MIN_PASSWORD_LENGTH})`} minLength={MIN_PASSWORD_LENGTH} />
           {editPassword ? (
-            <PasswordField value={editConfirm} onChange={setEditConfirm} placeholder="Confirm password" />
+            <PasswordField value={editConfirm} onChange={setEditConfirm} placeholder="Confirm password" minLength={MIN_PASSWORD_LENGTH} />
           ) : null}
           <div className="space-y-2 max-h-48 overflow-y-auto">
             {PERMISSION_LABELS.map((p) => (
               <label key={p.key} className="flex gap-2 text-sm cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={!!edit.permissions[p.key]}
-                  onChange={() =>
-                    setEdit({
-                      ...edit,
-                      permissions: { ...edit.permissions, [p.key]: !edit.permissions[p.key] },
-                    })
-                  }
-                />
+                <input type="checkbox" checked={!!edit.permissions[p.key]} onChange={() => setEdit({ ...edit, permissions: { ...edit.permissions, [p.key]: !edit.permissions[p.key] } })} />
                 <span className="font-medium">{p.label}</span>
               </label>
             ))}
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={() => setEdit(null)} className="flex-1 rounded-xl border py-2 text-sm">
-              Cancel
-            </button>
-            <button type="button" disabled={saving} onClick={saveEdit} className="flex-[2] rounded-xl bg-navy text-white py-2 text-sm font-semibold">
-              Save
-            </button>
+            <button type="button" onClick={() => setEdit(null)} className="flex-1 rounded-xl border py-2 text-sm">Cancel</button>
+            <button type="button" disabled={saving} onClick={saveEdit} className="flex-[2] rounded-xl bg-navy text-white py-2 text-sm font-semibold">Save</button>
           </div>
         </div>
       )}
 
       <form onSubmit={createStaff} className="card-lift p-4 space-y-3">
         <p className="text-sm font-semibold text-navy">Add staff</p>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Name"
-          required
-          className="w-full rounded-xl border px-3 py-2.5 text-sm"
-        />
-        <PasswordField value={password} onChange={setPassword} placeholder="Password" required />
-        <PasswordField value={confirmPassword} onChange={setConfirmPassword} placeholder="Confirm password" required />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" required className="w-full rounded-xl border px-3 py-2.5 text-sm" />
+        <PasswordField value={password} onChange={setPassword} placeholder={`Password (min ${MIN_PASSWORD_LENGTH})`} required minLength={MIN_PASSWORD_LENGTH} />
+        <PasswordField value={confirmPassword} onChange={setConfirmPassword} placeholder="Confirm password" required minLength={MIN_PASSWORD_LENGTH} />
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setPerms({ ...SELLER_PERMISSIONS })} className="text-[11px] px-2 py-1 rounded-lg bg-gray-100">
-            Seller
-          </button>
-          <button type="button" onClick={() => setPerms({ ...MANAGER_PERMISSIONS })} className="text-[11px] px-2 py-1 rounded-lg bg-gray-100">
-            Manager
-          </button>
-          <button type="button" onClick={() => setPerms({ ...ACCOUNTANT_PERMISSIONS })} className="text-[11px] px-2 py-1 rounded-lg bg-gray-100">
-            Accountant
-          </button>
+          <button type="button" onClick={() => setPerms({ ...SELLER_PERMISSIONS })} className="text-[11px] px-2 py-1 rounded-lg bg-gray-100">Seller</button>
+          <button type="button" onClick={() => setPerms({ ...MANAGER_PERMISSIONS })} className="text-[11px] px-2 py-1 rounded-lg bg-gray-100">Manager</button>
+          <button type="button" onClick={() => setPerms({ ...ACCOUNTANT_PERMISSIONS })} className="text-[11px] px-2 py-1 rounded-lg bg-gray-100">Accountant</button>
         </div>
         <div className="space-y-2 max-h-40 overflow-y-auto border rounded-xl p-3">
           {PERMISSION_LABELS.map((p) => (
             <label key={p.key} className="flex gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                checked={!!perms[p.key]}
-                onChange={() => setPerms({ ...perms, [p.key]: !perms[p.key] })}
-              />
+              <input type="checkbox" checked={!!perms[p.key]} onChange={() => setPerms({ ...perms, [p.key]: !perms[p.key] })} />
               <span className="font-medium text-navy">{p.label}</span>
             </label>
           ))}
@@ -353,10 +302,7 @@ export default function StaffPage() {
       <main className="md:hidden min-h-screen app-mesh pb-24">
         <header className="bg-navy text-white px-4 py-3">
           <div className="max-w-lg mx-auto">
-            <div className="flex justify-between">
-              <BackButton light />
-              <ShopSwitcher light />
-            </div>
+            <div className="flex justify-between"><BackButton light /><ShopSwitcher light /></div>
             <div className="flex items-center gap-2 mt-2">
               <BrandMark size="sm" />
               <div>
@@ -373,10 +319,7 @@ export default function StaffPage() {
         <DeskSidebar shopName={shopName} role={role} />
         <div className="flex-1 flex flex-col min-w-0">
           <header className="h-14 bg-white/80 backdrop-blur border-b flex items-center justify-between px-8">
-            <div className="flex items-center gap-4">
-              <BackButton />
-              <h1 className="text-sm font-semibold text-navy">Staff</h1>
-            </div>
+            <div className="flex items-center gap-4"><BackButton /><h1 className="text-sm font-semibold text-navy">Staff</h1></div>
             <ShopSwitcher />
           </header>
           <div className="p-8 max-w-lg">{body}</div>

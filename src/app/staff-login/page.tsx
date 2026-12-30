@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { BrandMark } from "@/components/BrandMark";
 import { PasswordField } from "@/components/PasswordField";
 import { OPERATOR_KEY, type OperatorSession } from "@/lib/operator";
+import { MIN_PASSWORD_LENGTH } from "@/lib/validation";
 
 type StaffOpt = { id: string; display_name: string };
 
@@ -19,6 +20,7 @@ function StaffLoginInner() {
   const [list, setList] = useState<StaffOpt[]>([]);
   const [staffId, setStaffId] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -31,22 +33,16 @@ function StaffLoginInner() {
     }
     (async () => {
       const supabase = createClient();
-      const { data: shop } = await supabase.rpc("staff_login_shop", {
-        p_shop_id: shopId,
-      });
+      const { data: shop } = await supabase.rpc("staff_login_shop", { p_shop_id: shopId });
       const row = Array.isArray(shop) ? shop[0] : shop;
       if (row?.name) setShopName(row.name);
-      else setError("Shop not found");
+      else setError("Shop not found — run migrate_v9 or check the link");
 
-      const { data: names } = await supabase.rpc("staff_login_names", {
-        p_shop_id: shopId,
-      });
+      const { data: names } = await supabase.rpc("staff_login_names", { p_shop_id: shopId });
       const opts = (names as StaffOpt[]) || [];
       setList(opts);
       if (preName) {
-        const match = opts.find(
-          (o) => o.display_name.toLowerCase() === preName.toLowerCase()
-        );
+        const match = opts.find((o) => o.display_name.toLowerCase() === preName.toLowerCase());
         if (match) setStaffId(match.id);
       }
       setLoading(false);
@@ -57,6 +53,10 @@ function StaffLoginInner() {
     e.preventDefault();
     if (!staffId || !password) {
       setError("Select your name and enter password");
+      return;
+    }
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
       return;
     }
     setSaving(true);
@@ -72,6 +72,15 @@ function StaffLoginInner() {
     if (!res.ok) {
       setSaving(false);
       setError(data.error || "Login failed");
+      return;
+    }
+
+    if (data.mode === "local") {
+      setSaving(false);
+      setError(
+        data.message ||
+          "Staff login needs SUPABASE_SERVICE_ROLE_KEY on Vercel. Redeploy after adding it."
+      );
       return;
     }
 
@@ -91,13 +100,15 @@ function StaffLoginInner() {
     const session: OperatorSession = {
       shopId,
       staffId: data.staffId || staffId,
-      displayName:
-        data.displayName ||
-        list.find((l) => l.id === staffId)?.display_name ||
-        "Staff",
+      displayName: data.displayName || list.find((l) => l.id === staffId)?.display_name || "Staff",
       permissions: data.permissions || undefined,
     };
-    localStorage.setItem(OPERATOR_KEY, JSON.stringify(session));
+    if (remember) {
+      localStorage.setItem(OPERATOR_KEY, JSON.stringify(session));
+    } else {
+      sessionStorage.setItem(OPERATOR_KEY, JSON.stringify(session));
+      localStorage.removeItem(OPERATOR_KEY);
+    }
     setSaving(false);
     router.replace("/desk");
     router.refresh();
@@ -139,13 +150,15 @@ function StaffLoginInner() {
               onChange={setPassword}
               placeholder="Password"
               required
+              minLength={MIN_PASSWORD_LENGTH}
+              autoComplete="current-password"
             />
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+              Remember me on this device
+            </label>
             {error && <p className="text-sm text-red-600">{error}</p>}
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full rounded-xl bg-navy text-white font-semibold py-3 text-sm"
-            >
+            <button type="submit" disabled={saving} className="w-full rounded-xl bg-navy text-white font-semibold py-3 text-sm">
               {saving ? "…" : "Open desk"}
             </button>
           </form>
@@ -157,13 +170,7 @@ function StaffLoginInner() {
 
 export default function StaffLoginPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="min-h-screen flex items-center justify-center text-sm text-gray-500">
-          …
-        </main>
-      }
-    >
+    <Suspense fallback={<main className="min-h-screen flex items-center justify-center text-sm text-gray-500">…</main>}>
       <StaffLoginInner />
     </Suspense>
   );
