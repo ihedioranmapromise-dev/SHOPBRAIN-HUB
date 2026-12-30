@@ -10,6 +10,8 @@ import { ShopSwitcher } from "@/components/ShopSwitcher";
 import { OperatorGate } from "@/components/OperatorGate";
 import { useShop } from "@/lib/shop-context";
 import { buildReceiptNumber } from "@/lib/receipt";
+import { copyText } from "@/lib/clipboard";
+import { normalizeStoreSlug } from "@/lib/validation";
 
 type Order = {
   id: string;
@@ -26,11 +28,36 @@ export default function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [storeEnabled, setStoreEnabled] = useState(false);
+  const [storeSlug, setStoreSlug] = useState("");
+  const [savingSetup, setSavingSetup] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const shopId = active?.shop_id;
   const shopName = active?.shop.name ?? "Shop";
 
-  async function load() {
+  const storeUrl =
+    typeof window !== "undefined" && storeSlug && storeEnabled
+      ? `${window.location.origin}/store/${storeSlug}`
+      : storeSlug && storeEnabled
+        ? `https://shopbrain-hub.vercel.app/store/${storeSlug}`
+        : "";
+
+  async function loadSetup() {
+    if (!shopId) return;
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("shops")
+      .select("store_enabled, store_slug")
+      .eq("id", shopId)
+      .single();
+    if (data) {
+      setStoreEnabled(!!data.store_enabled);
+      setStoreSlug(data.store_slug || "");
+    }
+  }
+
+  async function loadOrders() {
     if (!shopId) return;
     const supabase = createClient();
     const { data, error: err } = await supabase
@@ -47,13 +74,59 @@ export default function OrdersPage() {
       );
       return;
     }
+    setError(null);
     setOrders((data as Order[]) ?? []);
   }
 
   useEffect(() => {
-    load();
+    loadSetup();
+    loadOrders();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shopId, tick]);
+
+  async function saveSetup(e: React.FormEvent) {
+    e.preventDefault();
+    if (!shopId) return;
+    setSavingSetup(true);
+    setError(null);
+    setMsg(null);
+    const slug = normalizeStoreSlug(storeSlug);
+    if (storeEnabled && !slug) {
+      setError("Enter a store link name (slug) before going live");
+      setSavingSetup(false);
+      return;
+    }
+    const supabase = createClient();
+    const { error: err } = await supabase
+      .from("shops")
+      .update({
+        store_enabled: storeEnabled,
+        store_slug: storeEnabled ? slug : null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", shopId);
+    setSavingSetup(false);
+    if (err) {
+      if (err.message.includes("unique") || err.message.includes("duplicate")) {
+        setError("That store link is already taken — choose another slug");
+      } else if (err.message.includes("store_")) {
+        setError("Run migrate_v8_storefront_complete.sql in Supabase");
+      } else {
+        setError(err.message);
+      }
+      return;
+    }
+    setStoreSlug(slug);
+    setMsg(storeEnabled ? "Store is live" : "Store turned off");
+    await refresh();
+  }
+
+  async function copyLiveUrl() {
+    if (!storeUrl) return;
+    const ok = await copyText(storeUrl);
+    setCopied(ok);
+    setTimeout(() => setCopied(false), 2000);
+  }
 
   async function approve(orderId: string) {
     if (!shopId) return;
@@ -125,7 +198,19 @@ export default function OrdersPage() {
         .single();
       if (!prod) continue;
       const next = Number(prod.quantity) - Number(line.quantity);
-      await supabase.from("products").update({ quantity: next }).eq("id", line.product_id);
+      if (next < 0) {
+        setError(`Stock changed for ${line.product_name} — try again`);
+        return;
+      }
+      const { error: upErr } = await supabase
+        .from("products")
+        .update({ quantity: next })
+        .eq("id", line.product_id)
+        .gte("quantity", line.quantity);
+      if (upErr) {
+        setError(upErr.message);
+        return;
+      }
     }
 
     await supabase
@@ -138,46 +223,119 @@ export default function OrdersPage() {
       })
       .eq("id", orderId);
 
-    setMsg(`Approved · receipt ready`);
-    await load();
+    setMsg("Approved · receipt ready");
+    await loadOrders();
     await refresh();
   }
 
   if (!active || active.role !== "owner") {
-    return <main className="min-h-screen flex items-center justify-center text-sm">Owner only</main>;
+    return (
+      <main className="min-h-screen flex items-center justify-center text-sm">Owner only</main>
+    );
   }
 
   const body = (
-    <div className="space-y-3 page-shell">
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
-      {orders.map((o) => (
-        <div key={o.id} className="card-lift p-4 space-y-2">
-          <div className="flex justify-between">
-            <p className="text-sm font-semibold text-navy">{o.customer_name}</p>
-            <p className="text-sm font-bold">₦{Number(o.total).toLocaleString()}</p>
-          </div>
-          <p className="text-[11px] text-gray-500">
-            {new Date(o.created_at).toLocaleString()} · {o.status}
-          </p>
-          {o.customer_phone && <p className="text-xs text-gray-500">{o.customer_phone}</p>}
-          {o.status === "pending" && (
+    <div className="space-y-4 page-shell">
+      <form onSubmit={saveSetup} className="card-lift p-4 space-y-3">
+        <p className="text-sm font-semibold text-navy">Online store setup</p>
+        <label className="flex items-center gap-2 text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={storeEnabled}
+            onChange={(e) => setStoreEnabled(e.target.checked)}
+          />
+          Enable customer store
+        </label>
+        <div>
+          <label className="text-xs font-semibold text-gray-600">Store link name</label>
+          <input
+            value={storeSlug}
+            onChange={(e) => setStoreSlug(e.target.value)}
+            placeholder="my-shop-name"
+            className="mt-1 w-full rounded-xl border px-3 py-2 text-sm"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={savingSetup}
+          className="w-full rounded-xl bg-navy text-white text-sm font-semibold py-2.5"
+        >
+          {savingSetup ? "…" : "Save store setup"}
+        </button>
+      </form>
+
+      {storeEnabled && storeSlug && storeUrl && (
+        <div className="card-lift p-4 space-y-2 border border-teal-200 bg-teal-50/50">
+          <p className="text-[10px] font-semibold uppercase text-teal-700">Live store URL</p>
+          <p className="text-sm font-medium text-navy break-all">{storeUrl}</p>
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => approve(o.id)}
-              className="w-full rounded-xl bg-navy text-white text-sm font-semibold py-2"
+              onClick={copyLiveUrl}
+              className="rounded-xl bg-navy text-white text-xs font-semibold px-3 py-2"
             >
-              Approve · create receipt
+              {copied ? "Copied" : "Copy link"}
             </button>
-          )}
-          {o.receipt_sale_id && (
-            <Link href={`/receipt/${o.receipt_sale_id}`} className="block text-center text-sm text-navy underline">
-              Open receipt / WhatsApp
-            </Link>
+            <a
+              href={storeUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-xl border border-navy text-navy text-xs font-semibold px-3 py-2"
+            >
+              Preview
+            </a>
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`Shop with us: ${storeUrl}`)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-xl border border-navy text-navy text-xs font-semibold px-3 py-2"
+            >
+              WhatsApp
+            </a>
+          </div>
+        </div>
+      )}
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
+
+      <div>
+        <p className="text-sm font-semibold text-navy mb-2">Store orders</p>
+        <div className="space-y-3">
+          {orders.map((o) => (
+            <div key={o.id} className="card-lift p-4 space-y-2">
+              <div className="flex justify-between">
+                <p className="text-sm font-semibold text-navy">{o.customer_name}</p>
+                <p className="text-sm font-bold">₦{Number(o.total).toLocaleString()}</p>
+              </div>
+              <p className="text-[11px] text-gray-500">
+                {new Date(o.created_at).toLocaleString()} · {o.status}
+              </p>
+              {o.customer_phone && <p className="text-xs text-gray-500">{o.customer_phone}</p>}
+              {o.status === "pending" && (
+                <button
+                  type="button"
+                  onClick={() => approve(o.id)}
+                  className="w-full rounded-xl bg-navy text-white text-sm font-semibold py-2"
+                >
+                  Approve · create receipt
+                </button>
+              )}
+              {o.receipt_sale_id && (
+                <Link
+                  href={`/receipt/${o.receipt_sale_id}`}
+                  className="block text-center text-sm text-navy underline"
+                >
+                  Open receipt / WhatsApp
+                </Link>
+              )}
+            </div>
+          ))}
+          {orders.length === 0 && (
+            <p className="text-sm text-gray-500">No store orders yet</p>
           )}
         </div>
-      ))}
-      {orders.length === 0 && <p className="text-sm text-gray-500">No store orders yet</p>}
+      </div>
     </div>
   );
 
@@ -196,11 +354,11 @@ export default function OrdersPage() {
           <div className="p-8 max-w-lg">{body}</div>
         </div>
       </div>
-      <main className="md:hidden min-h-screen app-mesh p-4">
+      <main className="md:hidden min-h-screen app-mesh p-4 pb-24">
         <div className="flex items-center gap-2 mb-4">
           <BackButton />
           <BrandMark size="sm" />
-          <h1 className="font-semibold text-navy">Orders</h1>
+          <h1 className="font-semibold text-navy">Store</h1>
         </div>
         {body}
       </main>
