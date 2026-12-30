@@ -1,5 +1,5 @@
-/* ShopBrain offline shell — free service worker */
-const CACHE = "shopbrain-shell-v1";
+/* ShopBrain offline shell v2 — bust stale caches after deploys */
+const CACHE = "shopbrain-shell-v2";
 const PRECACHE = ["/", "/login", "/desk", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -23,7 +23,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for app pages; cache fallback when offline
   if (req.mode === "navigate" || req.headers.get("accept")?.includes("text/html")) {
     event.respondWith(
       fetch(req)
@@ -37,7 +36,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets: cache-first
   if (
     url.pathname.startsWith("/_next/static") ||
     url.pathname.endsWith(".css") ||

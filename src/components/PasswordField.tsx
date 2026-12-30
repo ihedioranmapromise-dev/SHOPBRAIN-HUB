@@ -9,6 +9,7 @@ export function PasswordField({
   required,
   id,
   autoComplete = "new-password",
+  minLength,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -16,6 +17,7 @@ export function PasswordField({
   required?: boolean;
   id?: string;
   autoComplete?: string;
+  minLength?: number;
 }) {
   const [show, setShow] = useState(false);
   return (
@@ -27,8 +29,9 @@ export function PasswordField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         required={required}
+        minLength={minLength}
         autoComplete={autoComplete}
-        className="w-full rounded-xl border border-gray-200 px-3 py-2.5 pr-11 text-sm outline-none focus:border-gold bg-white"
+        className="w-full rounded-xl border border-gray-200 px-3 py-2.5 pr-12 text-sm outline-none focus:border-teal-500 bg-white"
       />
       <button
         type="button"
