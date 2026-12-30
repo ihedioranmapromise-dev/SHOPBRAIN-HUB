@@ -12,7 +12,6 @@ import {
   OPERATOR_KEY,
   type OperatorSession,
   verifyPin,
-  hashPin,
 } from "@/lib/operator";
 import { createClient } from "@/lib/supabase/client";
 import { OWNER_PERMISSIONS, type Permissions } from "@/lib/permissions";
@@ -21,12 +20,28 @@ type OperatorContextValue = {
   operator: OperatorSession | null;
   ready: boolean;
   signInAsOwner: () => void;
-  signInStaff: (staffId: string, displayName: string, pin: string, permissions: Permissions) => Promise<string | null>;
+  signInStaff: (
+    staffId: string,
+    displayName: string,
+    pin: string,
+    permissions: Permissions
+  ) => Promise<string | null>;
   signOutOperator: () => void;
   operatorLabel: string;
 };
 
 const OperatorContext = createContext<OperatorContextValue | null>(null);
+
+function readOperator(): OperatorSession | null {
+  try {
+    const raw =
+      localStorage.getItem(OPERATOR_KEY) || sessionStorage.getItem(OPERATOR_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as OperatorSession;
+  } catch {
+    return null;
+  }
+}
 
 export function OperatorProvider({ children }: { children: React.ReactNode }) {
   const { active } = useShop();
@@ -34,28 +49,31 @@ export function OperatorProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(OPERATOR_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as OperatorSession;
-        if (active?.shop_id && parsed.shopId === active.shop_id) {
-          setOperator(parsed);
-        } else if (active?.shop_id && parsed.shopId !== active.shop_id) {
-          // Different shop space — clear operator
-          localStorage.removeItem(OPERATOR_KEY);
-          setOperator(null);
-        }
-      }
-    } catch {
-      /* ignore */
+    const parsed = readOperator();
+    if (active?.shop_id && parsed?.shopId === active.shop_id) {
+      setOperator(parsed);
+    } else if (active?.shop_id && parsed && parsed.shopId !== active.shop_id) {
+      // Different shop — clear operator so staff cannot cross spaces
+      localStorage.removeItem(OPERATOR_KEY);
+      sessionStorage.removeItem(OPERATOR_KEY);
+      setOperator(null);
+    } else if (!active?.shop_id) {
+      setOperator(parsed);
+    } else {
+      setOperator(null);
     }
     setReady(true);
   }, [active?.shop_id]);
 
   const persist = useCallback((op: OperatorSession | null) => {
     setOperator(op);
-    if (op) localStorage.setItem(OPERATOR_KEY, JSON.stringify(op));
-    else localStorage.removeItem(OPERATOR_KEY);
+    if (op) {
+      localStorage.setItem(OPERATOR_KEY, JSON.stringify(op));
+      sessionStorage.removeItem(OPERATOR_KEY);
+    } else {
+      localStorage.removeItem(OPERATOR_KEY);
+      sessionStorage.removeItem(OPERATOR_KEY);
+    }
   }, []);
 
   const signInAsOwner = useCallback(() => {
@@ -128,5 +146,3 @@ export function useOperator() {
   if (!ctx) throw new Error("useOperator within OperatorProvider");
   return ctx;
 }
-
-export { hashPin };
