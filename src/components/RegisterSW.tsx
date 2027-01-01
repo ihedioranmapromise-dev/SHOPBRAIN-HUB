@@ -2,24 +2,28 @@
 
 import { useEffect } from "react";
 
+/**
+ * Service worker DISABLED for stability.
+ * Old SWs (that redirected /sw.js → /login) caused ERR_FAILED on /login
+ * for some networks. We actively unregister them.
+ */
 export function RegisterSW() {
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
-    // Unregister broken SWs from when /sw.js was redirected to /login
     navigator.serviceWorker.getRegistrations().then((regs) => {
       regs.forEach((reg) => {
-        // Re-register clean after fix
-        reg.update().catch(() => undefined);
+        reg.unregister().catch(() => undefined);
       });
     });
 
-    navigator.serviceWorker
-      .register("/sw.js", { scope: "/" })
-      .then((reg) => reg.update())
-      .catch(() => {
-        /* ignore */
+    if ("caches" in window) {
+      caches.keys().then((keys) => {
+        keys.forEach((k) => {
+          if (k.startsWith("shopbrain")) caches.delete(k);
+        });
       });
+    }
   }, []);
 
   return null;

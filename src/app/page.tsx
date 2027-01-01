@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
 import { DeviceMockups } from "@/components/DeviceMockups";
 
@@ -25,19 +24,20 @@ export default function HomePage() {
             <span className="text-white">💻 Desk</span> — sales, receipts, day close.
           </p>
 
+          {/* Plain <a> = full page load. Next Link soft-nav was failing as ERR_FAILED on some networks. */}
           <div className="flex flex-col gap-3 mt-8">
-            <Link
+            <a
               href="/signup"
               className="rounded-xl bg-gold text-navy-dark font-semibold px-6 py-3.5 text-sm text-center shadow-lg shadow-gold/20 transition hover:brightness-105"
             >
               Create account
-            </Link>
-            <Link
+            </a>
+            <a
               href="/login"
               className="rounded-xl border border-gray-600 text-white font-medium px-6 py-3.5 text-sm text-center transition hover:border-gold hover:text-gold"
             >
               Log in
-            </Link>
+            </a>
           </div>
         </div>
       </div>
